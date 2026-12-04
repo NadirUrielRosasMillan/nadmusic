@@ -1,0 +1,788 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../core/api.dart';
+import '../../core/config.dart';
+import '../../models/track.dart';
+import '../common/track_cover_image.dart';
+import '../player/player_controller.dart';
+
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({super.key, this.api});
+
+  final MusicApi? api;
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  late final MusicApi _api = widget.api ?? MusicApi();
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+
+  late Future<List<Track>> _tracksFuture;
+  bool _searching = false;
+  String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _tracksFuture = _api.fetchTracks();
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      _tracksFuture = _api.fetchTracks(search: _searchQuery);
+    });
+    try {
+      await _tracksFuture;
+    } catch (_) {
+      // El error se muestra en el FutureBuilder.
+    }
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      _searchQuery = value;
+      _reload();
+    });
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searching = !_searching;
+      if (!_searching) {
+        _searchController.clear();
+        if (_searchQuery.isNotEmpty) {
+          _searchQuery = '';
+          _reload();
+        }
+      }
+    });
+  }
+
+  Future<void> _openServerDialog() async {
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ServerDialog(api: _api),
+    );
+    if (updated == true && mounted) {
+      await _reload();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: _searching
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Buscar en tu biblioteca...',
+                  border: InputBorder.none,
+                ),
+                onChanged: _onSearchChanged,
+              )
+            : const Text('Biblioteca'),
+        actions: [
+          IconButton(
+            tooltip: _searching ? 'Cerrar búsqueda' : 'Buscar',
+            onPressed: _toggleSearch,
+            icon: Icon(_searching ? Icons.close : Icons.search),
+          ),
+          IconButton(
+            tooltip: 'Servidor',
+            onPressed: _openServerDialog,
+            icon: const Icon(Icons.dns_outlined),
+          ),
+          IconButton(
+            tooltip: 'Recargar',
+            onPressed: _reload,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<Track>>(
+        future: _tracksFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          if (snapshot.hasError) {
+            return _ErrorView(
+              error: snapshot.error.toString(),
+              onRetry: _reload,
+              onConfigureServer: _openServerDialog,
+            );
+          }
+
+          final tracks = snapshot.data ?? const <Track>[];
+          if (tracks.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  _searchQuery.trim().isNotEmpty
+                      ? 'No se encontraron canciones para "$_searchQuery".'
+                      : 'La biblioteca está vacía.\n'
+                          'Ejecuta el escaneo en el servidor.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
+          }
+
+          return RefreshIndicator(
+            onRefresh: _reload,
+            child: ListView(
+              children: [
+                // Categorías de Apple Music estilo lista (Funcionales)
+                _LibraryCategoryTile(
+                  icon: Icons.music_note,
+                  title: 'Canciones',
+                  count: '${tracks.length}',
+                  onTap: () {
+                    playerController.playQueue(tracks, initialIndex: 0);
+                  },
+                ),
+                _LibraryCategoryTile(
+                  icon: Icons.album,
+                  title: 'Álbumes',
+                  count: '${_uniqueCount(tracks, (t) => t.album)}',
+                  onTap: () {
+                    showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      useSafeArea: true,
+                      builder: (_) => _AlbumsSheet(tracks: tracks),
+                    );
+                  },
+                ),
+                _LibraryCategoryTile(
+                  icon: Icons.person,
+                  title: 'Artistas',
+                  count: '${_uniqueCount(tracks, (t) => t.artist)}',
+                  onTap: () {
+                    showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      useSafeArea: true,
+                      builder: (_) => _ArtistsSheet(tracks: tracks),
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
+
+                // Action Play / Shuffle Header
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () => playerController.playQueue(
+                            tracks,
+                            initialIndex: 0,
+                          ),
+                          icon: const Icon(Icons.play_arrow),
+                          label: const Text(
+                            'Reproducir',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () {
+                            playerController.playQueue(
+                              tracks,
+                              initialIndex: 0,
+                            );
+                            if (!playerController.isShuffle) {
+                              playerController.toggleShuffle();
+                            }
+                          },
+                          icon: const Icon(Icons.shuffle),
+                          label: const Text(
+                            'Aleatorio',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+
+                // Lista de Canciones
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: tracks.length,
+                  separatorBuilder: (_, _) => const Divider(
+                    height: 1,
+                    indent: 64,
+                  ),
+                  itemBuilder: (context, index) {
+                    final track = tracks[index];
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 2,
+                      ),
+                      leading: TrackCoverImage(
+                        coverUrl: _api.coverUrlForTrackObject(track),
+                        width: 44,
+                        height: 44,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      title: Text(
+                        track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        track.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Text(
+                        track.durationLabel,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      onTap: () => playerController.playTrack(
+                        track,
+                        queue: tracks,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  int _uniqueCount(List<Track> tracks, String Function(Track) selector) {
+    return tracks.map(selector).where((s) => s.isNotEmpty).toSet().length;
+  }
+}
+
+class _AlbumsSheet extends StatelessWidget {
+  const _AlbumsSheet({required this.tracks});
+  final List<Track> tracks;
+
+  @override
+  Widget build(BuildContext context) {
+    final albums = tracks.map((t) => t.album).where((a) => a.isNotEmpty).toSet().toList()..sort();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Álbumes (${albums.length})'),
+        automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+      body: ListView.builder(
+        itemCount: albums.length,
+        itemBuilder: (context, index) {
+          final album = albums[index];
+          final albumTracks = tracks.where((t) => t.album == album).toList();
+          final firstTrack = albumTracks.isNotEmpty ? albumTracks.first : null;
+
+          return ListTile(
+            leading: TrackCoverImage(
+              coverUrl: firstTrack != null ? defaultMusicApi.coverUrlForTrackObject(firstTrack) : '',
+              width: 48,
+              height: 48,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            title: Text(album, style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${albumTracks.length} canciones'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                builder: (_) => _AlbumDetailSheet(albumName: album, tracks: albumTracks),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _AlbumDetailSheet extends StatelessWidget {
+  const _AlbumDetailSheet({required this.albumName, required this.tracks});
+  final String albumName;
+  final List<Track> tracks;
+
+  @override
+  Widget build(BuildContext context) {
+    final firstTrack = tracks.isNotEmpty ? tracks.first : null;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(albumName),
+        automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                TrackCoverImage(
+                  coverUrl: firstTrack != null ? defaultMusicApi.coverUrlForTrackObject(firstTrack) : '',
+                  width: 80,
+                  height: 80,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(albumName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 4),
+                      Text('${tracks.length} canciones'),
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        onPressed: () {
+                          playerController.playQueue(tracks);
+                          Navigator.of(context).pop();
+                        },
+                        icon: const Icon(Icons.play_arrow),
+                        label: const Text('Reproducir álbum'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(),
+          Expanded(
+            child: ListView.builder(
+              itemCount: tracks.length,
+              itemBuilder: (context, index) {
+                final track = tracks[index];
+                return ListTile(
+                  leading: Text('${index + 1}', style: const TextStyle(color: Colors.grey)),
+                  title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: Text(track.durationLabel),
+                  onTap: () {
+                    playerController.playTrack(track, queue: tracks);
+                    Navigator.of(context).pop();
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ArtistsSheet extends StatelessWidget {
+  const _ArtistsSheet({required this.tracks});
+  final List<Track> tracks;
+
+  @override
+  Widget build(BuildContext context) {
+    final artists = tracks.map((t) => t.artist).where((a) => a.isNotEmpty).toSet().toList()..sort();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Artistas (${artists.length})'),
+        automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+      body: ListView.builder(
+        itemCount: artists.length,
+        itemBuilder: (context, index) {
+          final artist = artists[index];
+          final artistTracks = tracks.where((t) => t.artist == artist).toList();
+          final firstTrack = artistTracks.isNotEmpty ? artistTracks.first : null;
+
+          return ListTile(
+            leading: CircleAvatar(
+              backgroundImage: firstTrack != null ? NetworkImage(defaultMusicApi.coverUrlForTrackObject(firstTrack)) : null,
+              child: firstTrack == null ? const Icon(Icons.person) : null,
+            ),
+            title: Text(artist, style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${artistTracks.length} canciones'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                builder: (_) => _ArtistDetailSheet(artistName: artist, tracks: artistTracks),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ArtistDetailSheet extends StatelessWidget {
+  const _ArtistDetailSheet({required this.artistName, required this.tracks});
+  final String artistName;
+  final List<Track> tracks;
+
+  @override
+  Widget build(BuildContext context) {
+    final firstTrack = tracks.isNotEmpty ? tracks.first : null;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(artistName),
+        automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 40,
+                  backgroundImage: firstTrack != null ? NetworkImage(defaultMusicApi.coverUrlForTrackObject(firstTrack)) : null,
+                  child: firstTrack == null ? const Icon(Icons.person, size: 40) : null,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(artistName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 4),
+                      Text('${tracks.length} canciones'),
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        onPressed: () {
+                          playerController.playQueue(tracks);
+                          Navigator.of(context).pop();
+                        },
+                        icon: const Icon(Icons.play_arrow),
+                        label: const Text('Reproducir artista'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(),
+          Expanded(
+            child: ListView.builder(
+              itemCount: tracks.length,
+              itemBuilder: (context, index) {
+                final track = tracks[index];
+                return ListTile(
+                  leading: TrackCoverImage(
+                    coverUrl: defaultMusicApi.coverUrlForTrackObject(track),
+                    width: 40,
+                    height: 40,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(track.album, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: Text(track.durationLabel),
+                  onTap: () {
+                    playerController.playTrack(track, queue: tracks);
+                    Navigator.of(context).pop();
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LibraryCategoryTile extends StatelessWidget {
+  const _LibraryCategoryTile({
+    required this.icon,
+    required this.title,
+    required this.count,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String count;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListTile(
+      leading: Icon(icon, color: theme.colorScheme.primary),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: 17,
+        ),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            count,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.outline,
+            ),
+          ),
+          const SizedBox(width: 4),
+          const Icon(Icons.chevron_right, color: Colors.grey),
+        ],
+      ),
+      onTap: onTap,
+    );
+  }
+}
+
+class _ErrorView extends StatelessWidget {
+  const _ErrorView({
+    required this.error,
+    required this.onRetry,
+    required this.onConfigureServer,
+  });
+
+  final String error;
+  final Future<void> Function() onRetry;
+  final Future<void> Function() onConfigureServer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off, size: 64),
+            const SizedBox(height: 16),
+            Text(
+              'No se pudo cargar la biblioteca',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(error, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton(
+                  onPressed: onRetry,
+                  child: const Text('Reintentar'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onConfigureServer,
+                  icon: const Icon(Icons.dns_outlined),
+                  label: const Text('Cambiar servidor'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ServerDialog extends StatefulWidget {
+  const _ServerDialog({required this.api});
+
+  final MusicApi api;
+
+  @override
+  State<_ServerDialog> createState() => _ServerDialogState();
+}
+
+class _ServerDialogState extends State<_ServerDialog> {
+  late final TextEditingController _urlController =
+      TextEditingController(text: serverConfig.baseUrl);
+  String? _statusMessage;
+  bool _statusIsError = false;
+  bool _testing = false;
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _testConnection() async {
+    final candidate = _urlController.text;
+    if (!ServerConfig.isValidUrl(candidate)) {
+      setState(() {
+        _statusIsError = true;
+        _statusMessage = 'Ingresa una URL válida (ej. http://192.168.0.29:8000)';
+      });
+      return;
+    }
+
+    setState(() {
+      _testing = true;
+      _statusMessage = null;
+    });
+
+    final tempConfig = ServerConfig(initialUrl: candidate);
+    final tempApi = MusicApi(config: tempConfig);
+
+    try {
+      final result = await tempApi.health();
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _statusIsError = false;
+        _statusMessage = 'Conexión exitosa: ${result['status'] ?? 'OK'}';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _statusIsError = true;
+        _statusMessage = error.toString();
+      });
+    }
+  }
+
+  void _save() {
+    final candidate = _urlController.text;
+    if (!ServerConfig.isValidUrl(candidate)) {
+      setState(() {
+        _statusIsError = true;
+        _statusMessage = 'Ingresa una URL válida (ej. http://192.168.0.29:8000)';
+      });
+      return;
+    }
+    serverConfig.setBaseUrl(candidate);
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Servidor NadMusic'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _urlController,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              labelText: 'URL del servidor',
+              hintText: 'http://192.168.0.29:8000',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Emulador Android: http://10.0.2.2:8000\n'
+            'Web / Simulador iOS local: http://localhost:8000',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (_statusMessage != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _statusMessage!,
+              style: TextStyle(
+                color: _statusIsError
+                    ? Theme.of(context).colorScheme.error
+                    : Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _testing ? null : _testConnection,
+          child: _testing
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Probar'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: const Text('Guardar'),
+        ),
+      ],
+    );
+  }
+}
