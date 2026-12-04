@@ -7,9 +7,12 @@ import 'package:http/testing.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:nadmusic/core/api.dart';
 import 'package:nadmusic/core/config.dart';
+import 'package:nadmusic/core/lyrics_service.dart';
+import 'package:nadmusic/core/metadata_store.dart';
 import 'package:nadmusic/features/library/library_screen.dart';
 import 'package:nadmusic/features/player/player_controller.dart';
 import 'package:nadmusic/models/track.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class MockAudioPlayer extends Fake implements AudioPlayer {
   @override
@@ -225,6 +228,135 @@ void main() {
 
       expect(find.text('No se pudo cargar la biblioteca'), findsOneWidget);
       expect(find.text('Cambiar servidor'), findsOneWidget);
+    });
+  });
+
+  group('Track normalization & Metadata', () {
+    test('extracts real artist from "Artist - Title" when artist is YouTube Music',
+        () {
+      const raw = Track(
+        id: 10,
+        title: 'Daft Punk - Instant Crush (Official Video)',
+        artist: 'YouTube Music',
+        album: 'YouTube Music',
+      );
+      final normalized = raw.normalized();
+      expect(normalized.artist, 'Daft Punk');
+      expect(normalized.title, 'Instant Crush');
+      expect(normalized.album, 'Sin álbum');
+      expect(normalized.hasPlaceholderArtist, isFalse);
+    });
+
+    test('strips "- Topic" suffix from artist', () {
+      const raw = Track(
+        id: 11,
+        title: 'Tití Me Preguntó',
+        artist: 'Bad Bunny - Topic',
+        album: 'Un Verano Sin Ti',
+      );
+      final normalized = raw.normalized();
+      expect(normalized.artist, 'Bad Bunny');
+      expect(normalized.hasPlaceholderArtist, isFalse);
+    });
+
+    test('TrackMetadataStore resolves YouTube Music artist via iTunes/LRCLIB',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final client = MockClient((request) async {
+        if (request.url.host == 'itunes.apple.com') {
+          return http.Response(
+            jsonEncode({
+              'results': [
+                {
+                  'artistName': 'Bad Bunny',
+                  'trackName': 'Tití Me Preguntó',
+                  'collectionName': 'Un Verano Sin Ti',
+                  'trackTimeMillis': 243000,
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response('[]', 200);
+      });
+
+      final store = TrackMetadataStore(client: client);
+      const raw = Track(
+        id: 99,
+        title: 'Tití Me Preguntó (Official Audio)',
+        artist: 'YouTube Music',
+        album: 'YouTube Music',
+        durationMs: 243000,
+      );
+
+      final resolved = await store.resolveTrack(raw);
+      expect(resolved.artist, 'Bad Bunny');
+      expect(resolved.title, 'Tití Me Preguntó');
+      expect(resolved.album, 'Un Verano Sin Ti');
+    });
+  });
+
+  group('LyricsService & LrcParser', () {
+    test('parses synced LRC timestamps including multi-timestamp lines', () {
+      const lrc = '''
+[ar:Artista]
+[00:10.50]Primera línea
+[00:25.00][01:15.25]Coro repetido
+''';
+      final lines = LrcParser.parse(lrc);
+      expect(lines, hasLength(3));
+      expect(lines[0].timestamp, const Duration(seconds: 10, milliseconds: 500));
+      expect(lines[0].text, 'Primera línea');
+      expect(lines[1].timestamp, const Duration(seconds: 25));
+      expect(lines[1].text, 'Coro repetido');
+      expect(
+        lines[2].timestamp,
+        const Duration(minutes: 1, seconds: 15, milliseconds: 250),
+      );
+      expect(lines[2].text, 'Coro repetido');
+    });
+
+    test('fetches synced lyrics from LRCLIB and enriches placeholder artist',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final client = MockClient((request) async {
+        if (request.url.host == 'lrclib.net' &&
+            request.url.path == '/api/search') {
+          return http.Response(
+            jsonEncode([
+              {
+                'trackName': 'Starboy',
+                'artistName': 'The Weeknd',
+                'albumName': 'Starboy',
+                'duration': 230.0,
+                'syncedLyrics': '[00:12.00]I am tryna put you in the worst mood',
+                'plainLyrics': 'I am tryna put you in the worst mood',
+              },
+            ]),
+            200,
+          );
+        }
+        return http.Response('{"results": []}', 200);
+      });
+
+      final store = TrackMetadataStore(client: client);
+      final service = LyricsService(client: client, metadataStore: store);
+
+      const raw = Track(
+        id: 77,
+        title: 'Starboy',
+        artist: 'YouTube Music',
+        album: 'YouTube Music',
+        durationMs: 230000,
+      );
+
+      final lyrics = await service.getLyricsForTrack(raw);
+      expect(lyrics, isNotNull);
+      expect(lyrics!.isSynced, isTrue);
+      expect(lyrics.lines.first.text, 'I am tryna put you in the worst mood');
+      expect(store.displayTrack(raw).artist, 'The Weeknd');
     });
   });
 }

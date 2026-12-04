@@ -1,8 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:palette_generator/palette_generator.dart';
 
 import '../../core/api.dart';
+import '../../core/lyrics_service.dart';
+import '../../core/metadata_store.dart';
+import '../../models/track.dart';
 import '../common/track_cover_image.dart';
 import 'player_controller.dart';
 
@@ -163,9 +168,10 @@ class _PlayerSheetState extends State<PlayerSheet>
                                 context: context,
                                 isScrollControlled: true,
                                 useSafeArea: true,
+                                backgroundColor: Colors.transparent,
                                 builder: (_) => SizedBox(
-                                  height: MediaQuery.of(context).size.height * 0.8,
-                                  child: const _LyricsSheet(),
+                                  height: MediaQuery.of(context).size.height * 0.86,
+                                  child: _LyricsSheet(accentColor: dominantColor),
                                 ),
                               );
                             },
@@ -224,7 +230,7 @@ class _PlayerSheetState extends State<PlayerSheet>
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 250),
                   child: Column(
-                    key: ValueKey(track.id),
+                    key: ValueKey('${track.id}_${track.artist}_${track.title}'),
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
@@ -237,14 +243,38 @@ class _PlayerSheetState extends State<PlayerSheet>
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        '${track.artist} — ${track.album}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontSize: 16,
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () {
+                          showDialog<void>(
+                            context: context,
+                            builder: (_) => _EditMetadataDialog(track: track),
+                          );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${track.artist} — ${track.album}',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    fontSize: 16,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.edit_outlined,
+                                size: 16,
+                                color: theme.colorScheme.outline,
+                              ),
+                            ],
+                          ),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
@@ -630,32 +660,249 @@ class _QueueSheet extends StatelessWidget {
   }
 }
 
-class _LyricsSheet extends StatelessWidget {
-  const _LyricsSheet();
+class _LyricsSheet extends StatefulWidget {
+  const _LyricsSheet({required this.accentColor});
+
+  final Color accentColor;
+
+  @override
+  State<_LyricsSheet> createState() => _LyricsSheetState();
+}
+
+class _LyricsSheetState extends State<_LyricsSheet> {
+  final ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  final Map<int, GlobalKey> _lineKeys = {};
+
+  int? _loadedTrackId;
+  bool _loading = false;
+  LyricsResult? _lyrics;
+  int _lastActiveIndex = -1;
+  bool _userScrolled = false;
+
+  bool _searchMode = false;
+  bool _searching = false;
+  List<LyricsResult> _searchResults = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    playerController.addListener(_onPlayerChanged);
+    _loadForCurrentTrack();
+  }
+
+  @override
+  void dispose() {
+    playerController.removeListener(_onPlayerChanged);
+    _scrollController.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onPlayerChanged() {
+    final track = playerController.currentTrack;
+    if (track != null && track.id != _loadedTrackId) {
+      _loadForCurrentTrack();
+    }
+  }
+
+  Future<void> _loadForCurrentTrack() async {
+    final track = playerController.currentTrack;
+    if (track == null) return;
+    _loadedTrackId = track.id;
+
+    setState(() {
+      _loading = true;
+      _lyrics = null;
+      _lastActiveIndex = -1;
+      _userScrolled = false;
+      _lineKeys.clear();
+      _searchMode = false;
+      _searchResults = const [];
+    });
+
+    final result = await lyricsService.getLyricsForTrack(track);
+    if (!mounted || _loadedTrackId != track.id) return;
+
+    setState(() {
+      _loading = false;
+      _lyrics = result;
+    });
+  }
+
+  Future<void> _performSearch(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+    setState(() {
+      _searching = true;
+      _searchResults = const [];
+    });
+    final results = await lyricsService.searchLyrics(trimmed);
+    if (!mounted) return;
+    setState(() {
+      _searching = false;
+      _searchResults = results;
+    });
+  }
+
+  Future<void> _selectSearchResult(LyricsResult result) async {
+    final track = playerController.currentTrack;
+    if (track == null) return;
+    await lyricsService.saveManualLyrics(track.id, result);
+    if (!mounted) return;
+    setState(() {
+      _lyrics = result;
+      _searchMode = false;
+      _searchResults = const [];
+      _lastActiveIndex = -1;
+      _userScrolled = false;
+      _lineKeys.clear();
+    });
+  }
+
+  int _findActiveLineIndex(List<LrcLine> lines, Duration position) {
+    if (lines.isEmpty) return -1;
+    final adjusted = position + const Duration(milliseconds: 250);
+    int active = -1;
+    for (int i = 0; i < lines.length; i++) {
+      if (lines[i].timestamp <= adjusted) {
+        active = i;
+      } else {
+        break;
+      }
+    }
+    return active;
+  }
+
+  void _scheduleAutoScroll(int activeIndex) {
+    if (_userScrolled || activeIndex < 0) return;
+    if (activeIndex == _lastActiveIndex) return;
+    _lastActiveIndex = activeIndex;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _userScrolled) return;
+      final key = _lineKeys[activeIndex];
+      final ctx = key?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
+          alignment: 0.35,
+        );
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = widget.accentColor;
+
     return AnimatedBuilder(
       animation: playerController,
       builder: (context, _) {
         final track = playerController.currentTrack;
-        final theme = Theme.of(context);
-        final isDark = theme.brightness == Brightness.dark;
 
         return Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: isDark
+                  ? [
+                      accent.withValues(alpha: 0.45),
+                      const Color(0xFF141416),
+                    ]
+                  : [
+                      accent.withValues(alpha: 0.16),
+                      Colors.white,
+                    ],
+            ),
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: Column(
             children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 10, bottom: 4),
+                child: Container(
+                  width: 36,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(2.5),
+                  ),
+                ),
+              ),
               AppBar(
-                title: const Text('Letra'),
+                title: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      track?.title ?? 'Letra',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    if (track != null)
+                      Text(
+                        track.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
                 backgroundColor: Colors.transparent,
                 elevation: 0,
                 automaticallyImplyLeading: false,
                 actions: [
+                  if (_lyrics != null && !_searchMode)
+                    Center(
+                      child: Container(
+                        margin: const EdgeInsets.only(right: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          _lyrics!.isSynced ? 'Sincronizada' : 'Texto',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: isDark ? Colors.white : accent,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
                   IconButton(
+                    tooltip: _searchMode ? 'Volver a la letra' : 'Buscar letra',
+                    icon: Icon(_searchMode ? Icons.lyrics_outlined : Icons.search),
+                    onPressed: track == null
+                        ? null
+                        : () {
+                            setState(() {
+                              _searchMode = !_searchMode;
+                              if (_searchMode && _searchController.text.isEmpty) {
+                                final artistPart = track.hasPlaceholderArtist
+                                    ? ''
+                                    : '${track.artist} ';
+                                _searchController.text =
+                                    '$artistPart${track.title}';
+                              }
+                            });
+                          },
+                  ),
+                  IconButton(
+                    tooltip: 'Cerrar',
                     icon: const Icon(Icons.close),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
@@ -664,72 +911,445 @@ class _LyricsSheet extends StatelessWidget {
               Expanded(
                 child: track == null
                     ? const Center(child: Text('No hay pista reproduciéndose'))
-                    : ListView(
-                        padding: const EdgeInsets.all(24),
-                        children: [
-                          Center(
-                            child: Text(
-                              track.title,
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Center(
-                            child: Text(
-                              track.artist,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.primary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                          const SizedBox(height: 32),
-                          Center(
-                            child: Container(
-                              padding: const EdgeInsets.all(24),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.surfaceContainerHighest
-                                    .withValues(alpha: 0.5),
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Column(
-                                children: [
-                                  const Icon(
-                                    Icons.music_note,
-                                    size: 48,
-                                    color: Colors.grey,
-                                  ),
-                                    const SizedBox(height: 16),
-                                    Text(
-                                      'Letras no disponibles para "${track.title}"',
-                                      style: theme.textTheme.bodyLarge?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      'Disfruta de tu música local con NadMusic.',
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: theme.colorScheme.onSurfaceVariant,
-                                      ),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                    : _searchMode
+                        ? _buildManualSearch(theme, accent)
+                        : _buildLyricsBody(theme, isDark, accent, track),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _buildManualSearch(ThemeData theme, Color accent) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchController,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: _performSearch,
+                  decoration: InputDecoration(
+                    hintText: 'Ej. Artista Canción',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _searching
+                    ? null
+                    : () => _performSearch(_searchController.text),
+                child: const Text('Buscar'),
+              ),
+            ],
+          ),
+        ),
+        if (_searching)
+          const Expanded(child: Center(child: CircularProgressIndicator()))
+        else if (_searchResults.isEmpty)
+          Expanded(
+            child: Center(
+              child: Text(
+                'Escribe el nombre real de la canción o artista y pulsa Buscar.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          )
+        else
+          Expanded(
+            child: ListView.separated(
+              itemCount: _searchResults.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final item = _searchResults[index];
+                return ListTile(
+                  title: Text(
+                    item.trackName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    [
+                      item.artistName,
+                      if (item.albumName != null && item.albumName!.isNotEmpty)
+                        item.albumName!,
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (item.isSynced ? accent : Colors.grey)
+                          .withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      item.isSynced ? 'Sync' : 'Texto',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  onTap: () => _selectSearchResult(item),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildLyricsBody(
+    ThemeData theme,
+    bool isDark,
+    Color accent,
+    Track track,
+  ) {
+    if (_loading) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 14),
+            Text('Buscando letra...'),
+          ],
+        ),
+      );
+    }
+
+    final lyrics = _lyrics;
+    if (lyrics == null || !lyrics.hasAnyLyrics) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lyrics_outlined, size: 52, color: Colors.grey),
+              const SizedBox(height: 16),
+              Text(
+                'No se encontró letra automática para "${track.title}"',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Puedes buscarla manualmente por título o artista real.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _searchMode = true;
+                    final artistPart =
+                        track.hasPlaceholderArtist ? '' : '${track.artist} ';
+                    _searchController.text = '$artistPart${track.title}';
+                  });
+                  _performSearch(_searchController.text);
+                },
+                icon: const Icon(Icons.search),
+                label: const Text('Buscar letra manualmente'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (lyrics.isSynced) {
+      final lines = lyrics.lines;
+      final activeIndex = _findActiveLineIndex(lines, playerController.position);
+      _scheduleAutoScroll(activeIndex);
+
+      return Stack(
+        children: [
+          NotificationListener<UserScrollNotification>(
+            onNotification: (notification) {
+              if (notification.direction != ScrollDirection.idle &&
+                  !_userScrolled) {
+                setState(() {
+                  _userScrolled = true;
+                });
+              }
+              return false;
+            },
+            child: ListView.builder(
+              controller: _scrollController,
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 88),
+              itemCount: lines.length,
+              itemBuilder: (context, index) {
+                final line = lines[index];
+                final isActive = index == activeIndex;
+                final isPast = activeIndex >= 0 && index < activeIndex;
+                final key = _lineKeys.putIfAbsent(index, () => GlobalKey());
+
+                return InkWell(
+                  key: key,
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () {
+                    setState(() {
+                      _userScrolled = false;
+                    });
+                    playerController.seek(line.timestamp);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 10,
+                      horizontal: 8,
+                    ),
+                    child: AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 220),
+                      style: TextStyle(
+                        fontSize: isActive ? 25 : 21,
+                        height: 1.35,
+                        fontWeight:
+                            isActive ? FontWeight.w800 : FontWeight.w600,
+                        color: isActive
+                            ? (isDark ? Colors.white : Colors.black)
+                            : (isDark ? Colors.white : Colors.black).withValues(
+                                alpha: isPast ? 0.35 : 0.48,
+                              ),
+                      ),
+                      child: Text(line.text),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          if (_userScrolled)
+            Positioned(
+              bottom: 18,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _userScrolled = false;
+                      _lastActiveIndex = -1;
+                    });
+                    _scheduleAutoScroll(activeIndex);
+                  },
+                  icon: const Icon(Icons.sync, size: 18),
+                  label: const Text('Sincronizar'),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 36),
+      child: Text(
+        lyrics.plainLyrics ?? '',
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontSize: 19,
+          height: 1.6,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
+}
+
+class _EditMetadataDialog extends StatefulWidget {
+  const _EditMetadataDialog({required this.track});
+
+  final Track track;
+
+  @override
+  State<_EditMetadataDialog> createState() => _EditMetadataDialogState();
+}
+
+class _EditMetadataDialogState extends State<_EditMetadataDialog> {
+  late final TextEditingController _titleController =
+      TextEditingController(text: widget.track.title);
+  late final TextEditingController _artistController = TextEditingController(
+    text: widget.track.hasPlaceholderArtist ? '' : widget.track.artist,
+  );
+  late final TextEditingController _albumController = TextEditingController(
+    text: Track.isPlaceholderAlbum(widget.track.album)
+        ? ''
+        : widget.track.album,
+  );
+
+  bool _searching = false;
+  List<MetadataCandidate> _candidates = const [];
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _artistController.dispose();
+    _albumController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _searchOnline() async {
+    final query = [
+      _artistController.text.trim(),
+      _titleController.text.trim(),
+    ].where((s) => s.isNotEmpty).join(' ');
+    if (query.isEmpty) return;
+
+    setState(() {
+      _searching = true;
+    });
+    final results = await trackMetadataStore.searchMetadataCandidates(query);
+    if (!mounted) return;
+    setState(() {
+      _searching = false;
+      _candidates = results;
+    });
+  }
+
+  Future<void> _save() async {
+    final artist = _artistController.text.trim();
+    final title = _titleController.text.trim();
+    final album = _albumController.text.trim();
+    if (artist.isEmpty || title.isEmpty) return;
+
+    await trackMetadataStore.saveResolvedMetadata(
+      widget.track.id,
+      title: title,
+      artist: artist,
+      album: album.isEmpty ? null : album,
+    );
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Corregir autor y canción'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _titleController,
+                decoration: const InputDecoration(
+                  labelText: 'Título',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _artistController,
+                decoration: const InputDecoration(
+                  labelText: 'Artista real',
+                  hintText: 'Ej. Bad Bunny',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _albumController,
+                decoration: const InputDecoration(
+                  labelText: 'Álbum (opcional)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _searching ? null : _searchOnline,
+                icon: _searching
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.search),
+                label: const Text('Buscar sugerencias reales'),
+              ),
+              if (_candidates.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Toca una coincidencia para rellenar:',
+                  style: theme.textTheme.labelSmall,
+                ),
+                const SizedBox(height: 4),
+                ..._candidates.take(5).map(
+                      (c) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          c.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          [
+                            c.artist,
+                            if (c.album != null) c.album!,
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Text(
+                          c.source,
+                          style: theme.textTheme.labelSmall,
+                        ),
+                        onTap: () {
+                          _titleController.text = c.title;
+                          _artistController.text = c.artist;
+                          _albumController.text = c.album ?? '';
+                        },
+                      ),
+                    ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: const Text('Guardar'),
+        ),
+      ],
     );
   }
 }

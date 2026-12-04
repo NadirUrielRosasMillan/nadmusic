@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
 import '../../core/config.dart';
+import '../../core/metadata_store.dart';
 import '../../models/track.dart';
 import '../common/track_cover_image.dart';
 import '../player/player_controller.dart';
@@ -22,12 +23,20 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
   @override
   void initState() {
     super.initState();
-    _tracksFuture = _api.fetchTracks(limit: 20);
+    _tracksFuture = _fetchAndResolve();
+  }
+
+  Future<List<Track>> _fetchAndResolve() async {
+    final tracks = await _api.fetchTracks(limit: 20);
+    if (widget.api == null && tracks.isNotEmpty) {
+      trackMetadataStore.resolveTracksInBackground(tracks);
+    }
+    return tracks;
   }
 
   Future<void> _reload() async {
     setState(() {
-      _tracksFuture = _api.fetchTracks(limit: 20);
+      _tracksFuture = _fetchAndResolve();
     });
   }
 
@@ -106,14 +115,19 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
             );
           }
 
-          final tracks = snapshot.data ?? const <Track>[];
-          if (tracks.isEmpty) {
+          final rawTracks = snapshot.data ?? const <Track>[];
+          if (rawTracks.isEmpty) {
             return const Center(
               child: Text('No hay canciones disponibles en tu servidor.'),
             );
           }
 
-          return RefreshIndicator(
+          return AnimatedBuilder(
+            animation: trackMetadataStore,
+            builder: (context, _) {
+              final tracks =
+                  rawTracks.map(trackMetadataStore.displayTrack).toList();
+              return RefreshIndicator(
             onRefresh: _reload,
             child: CustomScrollView(
               slivers: [
@@ -371,6 +385,8 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
                 ),
               ],
             ),
+          );
+            },
           );
         },
       ),

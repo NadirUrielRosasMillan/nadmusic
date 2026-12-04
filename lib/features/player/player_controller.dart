@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import '../../core/config.dart';
+import '../../core/metadata_store.dart';
 import '../../models/track.dart';
 
 enum PlayerRepeatMode { off, all, one }
@@ -14,11 +15,16 @@ class PlayerController extends ChangeNotifier {
   PlayerController({
     AudioPlayer? player,
     ServerConfig? config,
+    TrackMetadataStore? metadataStore,
   })  : _injectedPlayer = player,
-        _config = config ?? serverConfig;
+        _config = config ?? serverConfig,
+        _metadataStore = metadataStore ?? trackMetadataStore {
+    _metadataStore.addListener(_onMetadataUpdated);
+  }
 
   final AudioPlayer? _injectedPlayer;
   final ServerConfig _config;
+  final TrackMetadataStore _metadataStore;
   AudioPlayer? _player;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
 
@@ -32,12 +38,19 @@ class PlayerController extends ChangeNotifier {
   bool _isShuffle = false;
   PlayerRepeatMode _repeatMode = PlayerRepeatMode.off;
 
-  List<Track> get queue => List.unmodifiable(_queue);
+  List<Track> get queue =>
+      List.unmodifiable(_queue.map(_metadataStore.displayTrack));
   int get currentIndex => _currentIndex;
   Track? get currentTrack =>
       (_currentIndex >= 0 && _currentIndex < _queue.length)
-          ? _queue[_currentIndex]
+          ? _metadataStore.displayTrack(_queue[_currentIndex])
           : null;
+
+  void _onMetadataUpdated() {
+    if (_queue.isNotEmpty) {
+      notifyListeners();
+    }
+  }
 
   bool get loading => _loading;
   String? get error => _error;
@@ -119,7 +132,8 @@ class PlayerController extends ChangeNotifier {
     return player;
   }
 
-  AudioSource _buildAudioSource(Track track) {
+  AudioSource _buildAudioSource(Track rawTrack) {
+    final track = _metadataStore.displayTrack(rawTrack);
     final url = '${_config.baseUrl}/api/v1/tracks/${track.id}/stream';
 
     Uri? artUri;
@@ -201,8 +215,10 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _loadAndPlayQueue() async {
-    final track = currentTrack;
-    if (track == null) return;
+    final rawTrack = (_currentIndex >= 0 && _currentIndex < _queue.length)
+        ? _queue[_currentIndex]
+        : null;
+    if (rawTrack == null) return;
 
     final player = _ensurePlayer();
     _loading = true;
@@ -211,6 +227,12 @@ class PlayerController extends ChangeNotifier {
 
     try {
       await _ensureAudioSessionActive();
+      if (_injectedPlayer == null &&
+          _metadataStore.needsOnlineResolution(rawTrack)) {
+        await _metadataStore
+            .resolveTrack(rawTrack)
+            .timeout(const Duration(milliseconds: 1400), onTimeout: () => rawTrack);
+      }
       final sources = _queue.map(_buildAudioSource).toList(growable: false);
       await player.setAudioSources(
         sources,
@@ -226,7 +248,8 @@ class PlayerController extends ChangeNotifier {
     } catch (error) {
       _hasLoadedQueue = false;
       _loading = false;
-      _error = 'No se pudo reproducir "${track.title}": $error';
+      final trackTitle = currentTrack?.title ?? rawTrack.title;
+      _error = 'No se pudo reproducir "$trackTitle": $error';
       notifyListeners();
     }
   }
@@ -442,6 +465,7 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _metadataStore.removeListener(_onMetadataUpdated);
     for (final sub in _subscriptions) {
       sub.cancel();
     }

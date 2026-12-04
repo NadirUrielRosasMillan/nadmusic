@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
+import '../../core/metadata_store.dart';
 import '../../models/track.dart';
 import '../common/track_cover_image.dart';
 import '../player/player_controller.dart';
@@ -52,7 +53,20 @@ class _SearchScreenState extends State<SearchScreen> {
       });
 
       try {
-        final results = await _api.fetchTracks(search: _query);
+        var results = await _api.fetchTracks(search: _query);
+        if (results.isEmpty) {
+          final allTracks = await _api.fetchTracks();
+          final needle = _query.toLowerCase();
+          results = allTracks.where((raw) {
+            final t = trackMetadataStore.displayTrack(raw);
+            return t.title.toLowerCase().contains(needle) ||
+                t.artist.toLowerCase().contains(needle) ||
+                t.album.toLowerCase().contains(needle);
+          }).toList();
+        }
+        if (widget.api == null && results.isNotEmpty) {
+          trackMetadataStore.resolveTracksInBackground(results);
+        }
         if (!mounted) return;
         setState(() {
           _searchResults = results;
@@ -184,34 +198,44 @@ class _SearchScreenState extends State<SearchScreen> {
       );
     }
 
-    return ListView.separated(
-      itemCount: _searchResults.length,
-      separatorBuilder: (_, _) => const Divider(height: 1, indent: 64),
-      itemBuilder: (context, index) {
-        final track = _searchResults[index];
-        return ListTile(
-          leading: TrackCoverImage(
-            coverUrl: _api.coverUrlForTrackObject(track),
-            width: 46,
-            height: 46,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          title: Text(
-            track.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          subtitle: Text(
-            track.subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: Text(track.durationLabel, style: theme.textTheme.bodySmall),
-          onTap: () => playerController.playTrack(
-            track,
-            queue: _searchResults,
-          ),
+    return AnimatedBuilder(
+      animation: trackMetadataStore,
+      builder: (context, _) {
+        final resolved =
+            _searchResults.map(trackMetadataStore.displayTrack).toList();
+        return ListView.separated(
+          itemCount: resolved.length,
+          separatorBuilder: (_, _) => const Divider(height: 1, indent: 64),
+          itemBuilder: (context, index) {
+            final track = resolved[index];
+            return ListTile(
+              leading: TrackCoverImage(
+                coverUrl: _api.coverUrlForTrackObject(track),
+                width: 46,
+                height: 46,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              title: Text(
+                track.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                track.subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: Text(
+                track.durationLabel,
+                style: theme.textTheme.bodySmall,
+              ),
+              onTap: () => playerController.playTrack(
+                track,
+                queue: resolved,
+              ),
+            );
+          },
         );
       },
     );
