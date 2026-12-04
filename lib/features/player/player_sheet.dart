@@ -29,6 +29,11 @@ class _PlayerSheetState extends State<PlayerSheet>
     if (playerController.isPlaying) {
       _vinylController.repeat();
     }
+    playerController.addListener(_onPlayerChanged);
+    _updatePalette();
+  }
+
+  void _onPlayerChanged() {
     _updatePalette();
   }
 
@@ -46,10 +51,10 @@ class _PlayerSheetState extends State<PlayerSheet>
     final coverUrl = defaultMusicApi.coverUrlForTrackObject(track);
     try {
       final palette = await PaletteGenerator.fromImageProvider(
-        NetworkImage(coverUrl),
+        ResizeImage(NetworkImage(coverUrl), width: 100, height: 100),
         maximumColorCount: 16,
       );
-      if (mounted) {
+      if (mounted && _lastTrackId == track.id) {
         setState(() {
           _palette = palette;
         });
@@ -61,6 +66,7 @@ class _PlayerSheetState extends State<PlayerSheet>
 
   @override
   void dispose() {
+    playerController.removeListener(_onPlayerChanged);
     _vinylController.dispose();
     super.dispose();
   }
@@ -75,10 +81,6 @@ class _PlayerSheetState extends State<PlayerSheet>
       builder: (context, _) {
         final track = playerController.currentTrack;
         if (track == null) return const SizedBox.shrink();
-
-        if (track.id != _lastTrackId) {
-          _updatePalette();
-        }
 
         if (playerController.isPlaying) {
           if (!_vinylController.isAnimating) _vinylController.repeat();
@@ -323,7 +325,7 @@ class _PlayerSheetState extends State<PlayerSheet>
                           ),
                           Switch.adaptive(
                             value: playerController.isKaraokeMode,
-                            activeColor: dominantColor,
+                            activeTrackColor: dominantColor,
                             onChanged: (_) =>
                                 playerController.toggleKaraokeMode(),
                           ),

@@ -54,6 +54,10 @@ class TrackCoverImage extends StatelessWidget {
       );
     }
 
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final memWidth = (width * dpr).round().clamp(32, 1024);
+    final memHeight = (height * dpr).round().clamp(32, 1024);
+
     return Container(
       width: width,
       height: height,
@@ -67,6 +71,8 @@ class TrackCoverImage extends StatelessWidget {
           coverUrl,
           width: width,
           height: height,
+          cacheWidth: memWidth,
+          cacheHeight: memHeight,
           fit: BoxFit.cover,
           loadingBuilder: (context, child, loadingProgress) {
             if (loadingProgress == null) return child;

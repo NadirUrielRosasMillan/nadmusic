@@ -15,6 +15,8 @@ class MockAudioPlayer extends Fake implements AudioPlayer {
   @override
   Stream<PlayerState> get playerStateStream => const Stream.empty();
   @override
+  Stream<int?> get currentIndexStream => const Stream.empty();
+  @override
   Stream<Duration> get positionStream => const Stream.empty();
   @override
   Stream<Duration?> get durationStream => const Stream.empty();
@@ -23,7 +25,44 @@ class MockAudioPlayer extends Fake implements AudioPlayer {
   @override
   Duration get position => Duration.zero;
   @override
+  Duration? get duration => Duration.zero;
+  @override
   bool get playing => false;
+  @override
+  bool get hasNext => false;
+  @override
+  bool get hasPrevious => false;
+
+  @override
+  Future<Duration?> setAudioSources(
+    List<AudioSource> audioSources, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+    ShuffleOrder? shuffleOrder,
+  }) async =>
+      Duration.zero;
+
+  @override
+  Future<void> setShuffleModeEnabled(bool enabled) async {}
+
+  @override
+  Future<void> setLoopMode(LoopMode mode) async {}
+
+  @override
+  Future<void> seekToNext() async {}
+
+  @override
+  Future<void> seekToPrevious() async {}
+
+  @override
+  Future<void> moveAudioSource(int currentIndex, int newIndex) async {}
+
+  @override
+  Future<void> removeAudioSourceAt(int index) async {}
+
+  @override
+  Future<void> stop() async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) {

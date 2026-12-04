@@ -1,3 +1,4 @@
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
@@ -5,12 +6,21 @@ import 'app.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
+  try {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+  } catch (_) {
+    // Ignorar en plataformas donde audio_session no aplique
+  }
+
   await JustAudioBackground.init(
     androidNotificationChannelId: 'com.nadmusic.audio.channel',
     androidNotificationChannelName: 'NadMusic Reproducción',
     androidNotificationOngoing: true,
     androidStopForegroundOnPause: true,
+    artDownscaleWidth: 300,
+    artDownscaleHeight: 300,
   );
 
   runApp(const NadMusicApp());

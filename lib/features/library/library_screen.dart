@@ -150,103 +150,109 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
           return RefreshIndicator(
             onRefresh: _reload,
-            child: ListView(
-              children: [
-                // Categorías de Apple Music estilo lista (Funcionales)
-                _LibraryCategoryTile(
-                  icon: Icons.music_note,
-                  title: 'Canciones',
-                  count: '${tracks.length}',
-                  onTap: () {
-                    playerController.playQueue(tracks, initialIndex: 0);
-                  },
-                ),
-                _LibraryCategoryTile(
-                  icon: Icons.album,
-                  title: 'Álbumes',
-                  count: '${_uniqueCount(tracks, (t) => t.album)}',
-                  onTap: () {
-                    showModalBottomSheet<void>(
-                      context: context,
-                      isScrollControlled: true,
-                      useSafeArea: true,
-                      builder: (_) => _AlbumsSheet(tracks: tracks),
-                    );
-                  },
-                ),
-                _LibraryCategoryTile(
-                  icon: Icons.person,
-                  title: 'Artistas',
-                  count: '${_uniqueCount(tracks, (t) => t.artist)}',
-                  onTap: () {
-                    showModalBottomSheet<void>(
-                      context: context,
-                      isScrollControlled: true,
-                      useSafeArea: true,
-                      builder: (_) => _ArtistsSheet(tracks: tracks),
-                    );
-                  },
-                ),
-                const SizedBox(height: 8),
-
-                // Action Play / Shuffle Header
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: Row(
+            child: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                      // Categorías de Apple Music estilo lista (Funcionales)
+                      _LibraryCategoryTile(
+                        icon: Icons.music_note,
+                        title: 'Canciones',
+                        count: '${tracks.length}',
+                        onTap: () {
+                          playerController.playQueue(tracks, initialIndex: 0);
+                        },
+                      ),
+                      _LibraryCategoryTile(
+                        icon: Icons.album,
+                        title: 'Álbumes',
+                        count: '${_uniqueCount(tracks, (t) => t.album)}',
+                        onTap: () {
+                          showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            builder: (_) => _AlbumsSheet(tracks: tracks),
+                          );
+                        },
+                      ),
+                      _LibraryCategoryTile(
+                        icon: Icons.person,
+                        title: 'Artistas',
+                        count: '${_uniqueCount(tracks, (t) => t.artist)}',
+                        onTap: () {
+                          showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            builder: (_) => _ArtistsSheet(tracks: tracks),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Action Play / Shuffle Header
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                onPressed: () => playerController.playQueue(
+                                  tracks,
+                                  initialIndex: 0,
+                                ),
+                                icon: const Icon(Icons.play_arrow),
+                                label: const Text(
+                                  'Reproducir',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ),
                             ),
-                          ),
-                          onPressed: () => playerController.playQueue(
-                            tracks,
-                            initialIndex: 0,
-                          ),
-                          icon: const Icon(Icons.play_arrow),
-                          label: const Text(
-                            'Reproducir',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                onPressed: () {
+                                  playerController.playQueue(
+                                    tracks,
+                                    initialIndex: 0,
+                                  );
+                                  if (!playerController.isShuffle) {
+                                    playerController.toggleShuffle();
+                                  }
+                                },
+                                icon: const Icon(Icons.shuffle),
+                                label: const Text(
+                                  'Aleatorio',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          onPressed: () {
-                            playerController.playQueue(
-                              tracks,
-                              initialIndex: 0,
-                            );
-                            if (!playerController.isShuffle) {
-                              playerController.toggleShuffle();
-                            }
-                          },
-                          icon: const Icon(Icons.shuffle),
-                          label: const Text(
-                            'Aleatorio',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ),
+                      const Divider(height: 1, indent: 16, endIndent: 16),
                     ],
                   ),
                 ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
 
-                // Lista de Canciones
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
+                // Lista de Canciones (virtualizada con SliverList para ahorrar memoria en iOS)
+                SliverList.separated(
                   itemCount: tracks.length,
                   separatorBuilder: (_, _) => const Divider(
                     height: 1,
@@ -457,9 +463,14 @@ class _ArtistsSheet extends StatelessWidget {
           final firstTrack = artistTracks.isNotEmpty ? artistTracks.first : null;
 
           return ListTile(
-            leading: CircleAvatar(
-              backgroundImage: firstTrack != null ? NetworkImage(defaultMusicApi.coverUrlForTrackObject(firstTrack)) : null,
-              child: firstTrack == null ? const Icon(Icons.person) : null,
+            leading: TrackCoverImage(
+              coverUrl: firstTrack != null
+                  ? defaultMusicApi.coverUrlForTrackObject(firstTrack)
+                  : '',
+              width: 40,
+              height: 40,
+              borderRadius: BorderRadius.circular(20),
+              fallbackIcon: Icons.person,
             ),
             title: Text(artist, style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text('${artistTracks.length} canciones'),
@@ -504,10 +515,14 @@ class _ArtistDetailSheet extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 40,
-                  backgroundImage: firstTrack != null ? NetworkImage(defaultMusicApi.coverUrlForTrackObject(firstTrack)) : null,
-                  child: firstTrack == null ? const Icon(Icons.person, size: 40) : null,
+                TrackCoverImage(
+                  coverUrl: firstTrack != null
+                      ? defaultMusicApi.coverUrlForTrackObject(firstTrack)
+                      : '',
+                  width: 80,
+                  height: 80,
+                  borderRadius: BorderRadius.circular(40),
+                  fallbackIcon: Icons.person,
                 ),
                 const SizedBox(width: 16),
                 Expanded(

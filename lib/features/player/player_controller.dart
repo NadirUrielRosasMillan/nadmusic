@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:math' as math;
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -24,6 +24,8 @@ class PlayerController extends ChangeNotifier {
 
   List<Track> _queue = [];
   int _currentIndex = -1;
+  bool _audioSessionConfigured = false;
+  bool _hasLoadedQueue = false;
 
   bool _loading = false;
   String? _error;
@@ -67,6 +69,20 @@ class PlayerController extends ChangeNotifier {
     return _currentIndex > 0;
   }
 
+  Future<void> _ensureAudioSessionActive() async {
+    if (_injectedPlayer != null) return;
+    try {
+      final session = await AudioSession.instance;
+      if (!_audioSessionConfigured) {
+        await session.configure(const AudioSessionConfiguration.music());
+        _audioSessionConfigured = true;
+      }
+      await session.setActive(true);
+    } catch (_) {
+      // Ignorar si no hay canal nativo disponible (ej. tests/web)
+    }
+  }
+
   AudioPlayer _ensurePlayer() {
     final existing = _player;
     if (existing != null) return existing;
@@ -75,10 +91,22 @@ class PlayerController extends ChangeNotifier {
     _player = player;
     _subscriptions.addAll([
       player.playerStateStream.listen((state) {
-        if (state.processingState == ProcessingState.completed) {
-          _onTrackCompleted();
+        if (state.processingState == ProcessingState.completed &&
+            _repeatMode == PlayerRepeatMode.off &&
+            !_isShuffle &&
+            _currentIndex + 1 >= _queue.length) {
+          // Fin natural de la cola
         }
         notifyListeners();
+      }),
+      player.currentIndexStream.listen((index) {
+        if (index != null &&
+            index >= 0 &&
+            index < _queue.length &&
+            index != _currentIndex) {
+          _currentIndex = index;
+          notifyListeners();
+        }
       }),
       player.positionStream.listen((_) => notifyListeners()),
       player.durationStream.listen((_) => notifyListeners()),
@@ -91,14 +119,43 @@ class PlayerController extends ChangeNotifier {
     return player;
   }
 
+  AudioSource _buildAudioSource(Track track) {
+    final url = '${_config.baseUrl}/api/v1/tracks/${track.id}/stream';
+
+    Uri? artUri;
+    if (track.coverUrl != null && track.coverUrl!.isNotEmpty) {
+      final coverStr = track.coverUrl!;
+      artUri = Uri.parse(
+        coverStr.startsWith('http') ? coverStr : '${_config.baseUrl}$coverStr',
+      );
+    } else {
+      artUri = Uri.parse('${_config.baseUrl}/api/v1/tracks/${track.id}/cover');
+    }
+
+    return AudioSource.uri(
+      Uri.parse(url),
+      tag: MediaItem(
+        id: track.id.toString(),
+        album: track.album,
+        title: track.title,
+        artist: track.artist,
+        duration: track.durationMs != null
+            ? Duration(milliseconds: track.durationMs!)
+            : null,
+        artUri: artUri,
+      ),
+    );
+  }
+
   Future<void> playQueue(List<Track> tracks, {int initialIndex = 0}) async {
     if (tracks.isEmpty) return;
     _queue = List.from(tracks);
     _currentIndex = initialIndex.clamp(0, _queue.length - 1);
-    await _loadAndPlayCurrent();
+    await _loadAndPlayQueue();
   }
 
   Future<void> playTrack(Track track, {List<Track>? queue}) async {
+    bool queueChanged = false;
     if (queue != null && queue.isNotEmpty) {
       _queue = List.from(queue);
       _currentIndex = _queue.indexWhere((t) => t.id == track.id);
@@ -106,6 +163,7 @@ class PlayerController extends ChangeNotifier {
         _queue.insert(0, track);
         _currentIndex = 0;
       }
+      queueChanged = true;
     } else {
       final index = _queue.indexWhere((t) => t.id == track.id);
       if (index != -1) {
@@ -113,12 +171,36 @@ class PlayerController extends ChangeNotifier {
       } else {
         _queue = [track];
         _currentIndex = 0;
+        queueChanged = true;
       }
     }
-    await _loadAndPlayCurrent();
+
+    if (!queueChanged && _hasLoadedQueue && _player != null) {
+      await _seekToIndexAndPlay(_currentIndex);
+    } else {
+      await _loadAndPlayQueue();
+    }
   }
 
-  Future<void> _loadAndPlayCurrent() async {
+  Future<void> _seekToIndexAndPlay(int index) async {
+    final player = _ensurePlayer();
+    _loading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      await _ensureAudioSessionActive();
+      await player.seek(Duration.zero, index: index);
+      _loading = false;
+      notifyListeners();
+      await player.play();
+    } catch (error) {
+      _loading = false;
+      _error = 'No se pudo reproducir "${currentTrack?.title ?? ''}": $error';
+      notifyListeners();
+    }
+  }
+
+  Future<void> _loadAndPlayQueue() async {
     final track = currentTrack;
     if (track == null) return;
 
@@ -128,74 +210,66 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final url = '${_config.baseUrl}/api/v1/tracks/${track.id}/stream';
-
-      Uri? artUri;
-      if (track.coverUrl != null && track.coverUrl!.isNotEmpty) {
-        final coverStr = track.coverUrl!;
-        artUri = Uri.parse(coverStr.startsWith('http') ? coverStr : '${_config.baseUrl}$coverStr');
-      } else {
-        artUri = Uri.parse('${_config.baseUrl}/api/v1/tracks/${track.id}/cover');
-      }
-
-      final audioSource = AudioSource.uri(
-        Uri.parse(url),
-        tag: MediaItem(
-          id: track.id.toString(),
-          album: track.album,
-          title: track.title,
-          artist: track.artist,
-          artUri: artUri,
-        ),
+      await _ensureAudioSessionActive();
+      final sources = _queue.map(_buildAudioSource).toList(growable: false);
+      await player.setAudioSources(
+        sources,
+        initialIndex: _currentIndex,
+        initialPosition: Duration.zero,
       );
-
-      await player.setAudioSource(audioSource);
+      await player.setShuffleModeEnabled(_isShuffle);
+      await player.setLoopMode(_toLoopMode(_repeatMode));
+      _hasLoadedQueue = true;
       _loading = false;
       notifyListeners();
       await player.play();
     } catch (error) {
+      _hasLoadedQueue = false;
       _loading = false;
       _error = 'No se pudo reproducir "${track.title}": $error';
       notifyListeners();
     }
   }
 
-  void _onTrackCompleted() {
-    if (_repeatMode == PlayerRepeatMode.one) {
-      _loadAndPlayCurrent();
-      return;
-    }
-    if (hasNext) {
-      next();
+  LoopMode _toLoopMode(PlayerRepeatMode mode) {
+    switch (mode) {
+      case PlayerRepeatMode.off:
+        return LoopMode.off;
+      case PlayerRepeatMode.all:
+        return LoopMode.all;
+      case PlayerRepeatMode.one:
+        return LoopMode.one;
     }
   }
 
   Future<void> next() async {
     if (_queue.isEmpty) return;
-
-    if (_repeatMode == PlayerRepeatMode.one) {
-      await _loadAndPlayCurrent();
-      return;
+    final player = _player;
+    if (player != null && _hasLoadedQueue) {
+      try {
+        await _ensureAudioSessionActive();
+        if (player.hasNext) {
+          await player.seekToNext();
+        } else if (_repeatMode == PlayerRepeatMode.all) {
+          await player.seek(Duration.zero, index: 0);
+        }
+        if (!player.playing) {
+          await player.play();
+        }
+        return;
+      } catch (_) {
+        // Fallback al índice local
+      }
     }
 
-    if (_isShuffle) {
-      if (_queue.length > 1) {
-        int nextIndex;
-        final rand = math.Random();
-        do {
-          nextIndex = rand.nextInt(_queue.length);
-        } while (nextIndex == _currentIndex);
-        _currentIndex = nextIndex;
-      }
-    } else if (_currentIndex + 1 < _queue.length) {
+    if (_currentIndex + 1 < _queue.length) {
       _currentIndex++;
     } else if (_repeatMode == PlayerRepeatMode.all) {
       _currentIndex = 0;
     } else {
       return;
     }
-
-    await _loadAndPlayCurrent();
+    await _loadAndPlayQueue();
   }
 
   Future<void> previous() async {
@@ -206,21 +280,27 @@ class PlayerController extends ChangeNotifier {
       return;
     }
 
-    if (_repeatMode == PlayerRepeatMode.one) {
-      await _loadAndPlayCurrent();
-      return;
+    final player = _player;
+    if (player != null && _hasLoadedQueue) {
+      try {
+        await _ensureAudioSessionActive();
+        if (player.hasPrevious) {
+          await player.seekToPrevious();
+        } else if (_repeatMode == PlayerRepeatMode.all) {
+          await player.seek(Duration.zero, index: _queue.length - 1);
+        } else {
+          await player.seek(Duration.zero);
+        }
+        if (!player.playing) {
+          await player.play();
+        }
+        return;
+      } catch (_) {
+        // Fallback al índice local
+      }
     }
 
-    if (_isShuffle) {
-      if (_queue.length > 1) {
-        int prevIndex;
-        final rand = math.Random();
-        do {
-          prevIndex = rand.nextInt(_queue.length);
-        } while (prevIndex == _currentIndex);
-        _currentIndex = prevIndex;
-      }
-    } else if (_currentIndex > 0) {
+    if (_currentIndex > 0) {
       _currentIndex--;
     } else if (_repeatMode == PlayerRepeatMode.all) {
       _currentIndex = _queue.length - 1;
@@ -228,12 +308,14 @@ class PlayerController extends ChangeNotifier {
       await seek(Duration.zero);
       return;
     }
-
-    await _loadAndPlayCurrent();
+    await _loadAndPlayQueue();
   }
 
   void toggleShuffle() {
     _isShuffle = !_isShuffle;
+    try {
+      _player?.setShuffleModeEnabled(_isShuffle);
+    } catch (_) {}
     notifyListeners();
   }
 
@@ -249,19 +331,28 @@ class PlayerController extends ChangeNotifier {
         _repeatMode = PlayerRepeatMode.off;
         break;
     }
+    try {
+      _player?.setLoopMode(_toLoopMode(_repeatMode));
+    } catch (_) {}
     notifyListeners();
   }
 
   Future<void> retryCurrent() async {
     final track = currentTrack;
     if (track != null) {
-      await _loadAndPlayCurrent();
+      await _loadAndPlayQueue();
     }
   }
 
   void reorderQueue(int oldIndex, int newIndex) {
     if (oldIndex < newIndex) {
       newIndex -= 1;
+    }
+    if (oldIndex < 0 ||
+        oldIndex >= _queue.length ||
+        newIndex < 0 ||
+        newIndex >= _queue.length) {
+      return;
     }
     final item = _queue.removeAt(oldIndex);
     _queue.insert(newIndex, item);
@@ -273,23 +364,36 @@ class PlayerController extends ChangeNotifier {
     } else if (oldIndex > _currentIndex && newIndex <= _currentIndex) {
       _currentIndex++;
     }
+
+    try {
+      if (_hasLoadedQueue) {
+        _player?.moveAudioSource(oldIndex, newIndex);
+      }
+    } catch (_) {}
     notifyListeners();
   }
 
   void removeFromQueue(int index) {
     if (index < 0 || index >= _queue.length) return;
     _queue.removeAt(index);
-    if (index == _currentIndex) {
+    final wasCurrent = index == _currentIndex;
+    if (wasCurrent) {
       if (_queue.isEmpty) {
         _currentIndex = -1;
+        _hasLoadedQueue = false;
         _player?.stop();
       } else {
         _currentIndex = _currentIndex.clamp(0, _queue.length - 1);
-        _loadAndPlayCurrent();
       }
     } else if (index < _currentIndex) {
       _currentIndex--;
     }
+
+    try {
+      if (_hasLoadedQueue) {
+        _player?.removeAudioSourceAt(index);
+      }
+    } catch (_) {}
     notifyListeners();
   }
 
@@ -323,6 +427,7 @@ class PlayerController extends ChangeNotifier {
     if (player.playing) {
       await player.pause();
     } else {
+      await _ensureAudioSessionActive();
       await player.play();
     }
     notifyListeners();
