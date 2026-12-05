@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:palette_generator/palette_generator.dart';
 
 import '../../core/api.dart';
+import '../../core/download_service.dart';
 import '../../core/lyrics_service.dart';
 import '../../core/metadata_store.dart';
 import '../../models/track.dart';
@@ -160,6 +161,40 @@ class _PlayerSheetState extends State<PlayerSheet>
                       ),
                       Row(
                         children: [
+                          IconButton(
+                            tooltip: downloadService.isDownloaded(track.id)
+                                ? 'Descargada (sin conexión)'
+                                : 'Descargar para sin conexión',
+                            icon: Icon(
+                              downloadService.isDownloaded(track.id)
+                                  ? Icons.download_done_rounded
+                                  : Icons.download_rounded,
+                              color: downloadService.isDownloaded(track.id)
+                                  ? dominantColor
+                                  : null,
+                            ),
+                            onPressed: () async {
+                              if (downloadService.isDownloaded(track.id)) {
+                                await downloadService.removeDownload(track.id);
+                              } else {
+                                try {
+                                  await downloadService.downloadTrack(track);
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('¡Canción descargada con éxito!')),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('Error al descargar: $e')),
+                                    );
+                                  }
+                                }
+                              }
+                              setState(() {});
+                            },
+                          ),
                           IconButton(
                             tooltip: 'Letra',
                             icon: const Icon(Icons.lyrics_outlined),
@@ -317,76 +352,7 @@ class _PlayerSheetState extends State<PlayerSheet>
                 ),
                 const SizedBox(height: 12),
 
-                // Karaoke / Vocal Control (Apple Music Sing style)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                playerController.isKaraokeMode
-                                    ? Icons.mic_off_rounded
-                                    : Icons.mic_rounded,
-                                size: 20,
-                                color: playerController.isKaraokeMode
-                                    ? dominantColor
-                                    : theme.colorScheme.outline,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Modo Karaoke (Voz / Beat)',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: playerController.isKaraokeMode
-                                      ? dominantColor
-                                      : theme.colorScheme.onSurface,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Switch.adaptive(
-                            value: playerController.isKaraokeMode,
-                            activeTrackColor: dominantColor,
-                            onChanged: (_) =>
-                                playerController.toggleKaraokeMode(),
-                          ),
-                        ],
-                      ),
-                      if (playerController.isKaraokeMode) ...[
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            const Text('Voz', style: TextStyle(fontSize: 12)),
-                            Expanded(
-                              child: Slider(
-                                value: playerController.vocalLevel,
-                                min: 0.0,
-                                max: 1.0,
-                                divisions: 10,
-                                activeColor: dominantColor,
-                                label:
-                                    '${(playerController.vocalLevel * 100).round()}%',
-                                onChanged: (val) =>
-                                    playerController.setVocalLevel(val),
-                              ),
-                            ),
-                            const Text('Beat', style: TextStyle(fontSize: 12)),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
+
 
                 // Control buttons
                 Row(
@@ -612,7 +578,7 @@ class _QueueSheet extends StatelessWidget {
               final track = queue[index];
               final isPlayingTrack = index == currentIndex;
               return ListTile(
-                key: ValueKey('${track.id}_$index'),
+                key: ValueKey(track.id),
                 leading: TrackCoverImage(
                   coverUrl: defaultMusicApi.coverUrlForTrackObject(track),
                   width: 40,
@@ -1353,3 +1319,6 @@ class _EditMetadataDialogState extends State<_EditMetadataDialog> {
     );
   }
 }
+
+
+

@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import 'app.dart';
+import 'core/download_service.dart';
 import 'core/metadata_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await trackMetadataStore.init();
+  await downloadService.init();
 
   try {
     final session = await AudioSession.instance;

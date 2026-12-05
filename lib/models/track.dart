@@ -32,6 +32,17 @@ class Track {
     );
   }
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'artist': artist,
+        'album': album,
+        'duration_ms': durationMs,
+        'track_no': trackNo,
+        'year': year,
+        'cover_url': coverUrl,
+      };
+
   Track copyWith({
     int? id,
     String? title,

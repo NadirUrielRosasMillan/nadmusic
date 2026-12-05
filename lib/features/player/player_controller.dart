@@ -146,19 +146,22 @@ class PlayerController extends ChangeNotifier {
       artUri = Uri.parse('${_config.baseUrl}/api/v1/tracks/${track.id}/cover');
     }
 
-    return AudioSource.uri(
-      Uri.parse(url),
-      tag: MediaItem(
-        id: track.id.toString(),
-        album: track.album,
-        title: track.title,
-        artist: track.artist,
-        duration: track.durationMs != null
-            ? Duration(milliseconds: track.durationMs!)
-            : null,
-        artUri: artUri,
-      ),
+    final mediaItem = MediaItem(
+      id: track.id.toString(),
+      album: track.album,
+      title: track.title,
+      artist: track.artist,
+      duration: track.durationMs != null
+          ? Duration(milliseconds: track.durationMs!)
+          : null,
+      artUri: artUri,
     );
+
+    if (_injectedPlayer != null || kIsWeb) {
+      return AudioSource.uri(Uri.parse(url), tag: mediaItem);
+    } else {
+      return LockCachingAudioSource(Uri.parse(url), tag: mediaItem);
+    }
   }
 
   Future<void> playQueue(List<Track> tracks, {int initialIndex = 0}) async {
@@ -168,18 +171,22 @@ class PlayerController extends ChangeNotifier {
     await _loadAndPlayQueue();
   }
 
-  Future<void> playTrack(Track track, {List<Track>? queue}) async {
+  Future<void> playTrack(Track track, {List<Track>? queue, int initialIndex = -1}) async {
     bool queueChanged = false;
     if (queue != null && queue.isNotEmpty) {
       _queue = List.from(queue);
-      _currentIndex = _queue.indexWhere((t) => t.id == track.id);
+      _currentIndex = (initialIndex >= 0 && initialIndex < _queue.length)
+          ? initialIndex
+          : _queue.indexWhere((t) => t.id == track.id);
       if (_currentIndex == -1) {
         _queue.insert(0, track);
         _currentIndex = 0;
       }
       queueChanged = true;
     } else {
-      final index = _queue.indexWhere((t) => t.id == track.id);
+      final index = (initialIndex >= 0 && initialIndex < _queue.length)
+          ? initialIndex
+          : _queue.indexWhere((t) => t.id == track.id);
       if (index != -1) {
         _currentIndex = index;
       } else {
@@ -265,73 +272,107 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> next() async {
-    if (_queue.isEmpty) return;
+  Future<void> _crossfadeTransition(Future<void> Function() action) async {
     final player = _player;
-    if (player != null && _hasLoadedQueue) {
-      try {
-        await _ensureAudioSessionActive();
-        if (player.hasNext) {
-          await player.seekToNext();
-        } else if (_repeatMode == PlayerRepeatMode.all) {
-          await player.seek(Duration.zero, index: 0);
-        }
-        if (!player.playing) {
-          await player.play();
-        }
-        return;
-      } catch (_) {
-        // Fallback al índice local
-      }
-    }
-
-    if (_currentIndex + 1 < _queue.length) {
-      _currentIndex++;
-    } else if (_repeatMode == PlayerRepeatMode.all) {
-      _currentIndex = 0;
-    } else {
+    if (player == null || !player.playing || _injectedPlayer != null) {
+      await action();
       return;
     }
-    await _loadAndPlayQueue();
+
+    try {
+      // Fade out
+      for (double vol = 1.0; vol >= 0.0; vol -= 0.25) {
+        await player.setVolume(vol.clamp(0.0, 1.0));
+        await Future.delayed(const Duration(milliseconds: 30));
+      }
+
+      await action();
+
+      // Fade in
+      for (double vol = 0.0; vol <= 1.0; vol += 0.25) {
+        await player.setVolume(vol.clamp(0.0, 1.0));
+        await Future.delayed(const Duration(milliseconds: 30));
+      }
+      await player.setVolume(1.0);
+    } catch (_) {
+      try {
+        await player.setVolume(1.0);
+      } catch (_) {}
+      await action();
+    }
+  }
+
+  Future<void> next() async {
+    await _crossfadeTransition(() async {
+      if (_queue.isEmpty) return;
+      final player = _player;
+      if (player != null && _hasLoadedQueue) {
+        try {
+          await _ensureAudioSessionActive();
+          if (player.hasNext) {
+            await player.seekToNext();
+          } else if (_repeatMode == PlayerRepeatMode.all) {
+            await player.seek(Duration.zero, index: 0);
+          }
+          if (!player.playing) {
+            await player.play();
+          }
+          return;
+        } catch (_) {
+          // Fallback al índice local
+        }
+      }
+
+      if (_currentIndex + 1 < _queue.length) {
+        _currentIndex++;
+      } else if (_repeatMode == PlayerRepeatMode.all) {
+        _currentIndex = 0;
+      } else {
+        return;
+      }
+      await _loadAndPlayQueue();
+    });
   }
 
   Future<void> previous() async {
-    if (_queue.isEmpty) return;
+    await _crossfadeTransition(() async {
+      if (_queue.isEmpty) return;
 
-    if (position.inSeconds > 3) {
-      await seek(Duration.zero);
-      return;
-    }
-
-    final player = _player;
-    if (player != null && _hasLoadedQueue) {
-      try {
-        await _ensureAudioSessionActive();
-        if (player.hasPrevious) {
-          await player.seekToPrevious();
-        } else if (_repeatMode == PlayerRepeatMode.all) {
-          await player.seek(Duration.zero, index: _queue.length - 1);
-        } else {
-          await player.seek(Duration.zero);
-        }
-        if (!player.playing) {
-          await player.play();
-        }
+      if (position.inSeconds > 3) {
+        await seek(Duration.zero);
         return;
-      } catch (_) {
-        // Fallback al índice local
       }
-    }
 
-    if (_currentIndex > 0) {
-      _currentIndex--;
-    } else if (_repeatMode == PlayerRepeatMode.all) {
-      _currentIndex = _queue.length - 1;
-    } else {
-      await seek(Duration.zero);
-      return;
-    }
-    await _loadAndPlayQueue();
+      final player = _player;
+      if (player != null && _hasLoadedQueue) {
+        try {
+          await _ensureAudioSessionActive();
+          if (player.hasPrevious) {
+            await player.seekToPrevious();
+          } else if (_repeatMode == PlayerRepeatMode.all) {
+            await player.seek(Duration.zero, index: _queue.length - 1);
+          } else {
+            await player.seek(Duration.zero);
+          }
+          if (!player.playing) {
+            await player.play();
+          }
+          return;
+        } catch (_) {
+          // Fallback al índice local
+        }
+      }
+
+      if (_currentIndex > 0) {
+        _currentIndex--;
+      } else if (_repeatMode == PlayerRepeatMode.all) {
+        _currentIndex = _queue.length - 1;
+      } else {
+        await seek(Duration.zero);
+        return;
+      }
+      await _loadAndPlayQueue();
+    });
   }
 
   void toggleShuffle() {
@@ -374,7 +415,7 @@ class PlayerController extends ChangeNotifier {
     if (oldIndex < 0 ||
         oldIndex >= _queue.length ||
         newIndex < 0 ||
-        newIndex >= _queue.length) {
+        newIndex > _queue.length) {
       return;
     }
     final item = _queue.removeAt(oldIndex);
@@ -420,28 +461,10 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool _isKaraokeMode = false;
-  double _vocalLevel = 1.0;
-
-  bool get isKaraokeMode => _isKaraokeMode;
-  double get vocalLevel => _vocalLevel;
-
-  void toggleKaraokeMode() {
-    _isKaraokeMode = !_isKaraokeMode;
-    if (_isKaraokeMode && _vocalLevel == 1.0) {
-      _vocalLevel = 0.0;
-    }
-    notifyListeners();
-  }
-
-  void setVocalLevel(double level) {
-    _vocalLevel = level.clamp(0.0, 1.0);
-    if (_vocalLevel > 0.1 && !_isKaraokeMode) {
-      _isKaraokeMode = true;
-    } else if (_vocalLevel >= 0.95) {
-      _isKaraokeMode = false;
-    }
-    notifyListeners();
+  Future<void> jumpToIndex(int index) async {
+    if (index < 0 || index >= _queue.length) return;
+    _currentIndex = index;
+    await _loadAndPlayQueue();
   }
 
   Future<void> togglePlayPause() async {

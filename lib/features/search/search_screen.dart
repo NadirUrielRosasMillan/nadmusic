@@ -233,6 +233,7 @@ class _SearchScreenState extends State<SearchScreen> {
               onTap: () => playerController.playTrack(
                 track,
                 queue: resolved,
+                initialIndex: index,
               ),
             );
           },

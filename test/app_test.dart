@@ -83,6 +83,9 @@ class MockAudioPlayer extends Fake implements AudioPlayer {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues({});
+
   group('ServerConfig', () {
     test('normalizes missing scheme and trailing slashes', () {
       expect(

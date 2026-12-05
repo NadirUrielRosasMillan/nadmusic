@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
 import '../../core/config.dart';
+import '../../core/download_service.dart';
 import '../../core/metadata_store.dart';
 import '../../models/track.dart';
 import '../common/track_cover_image.dart';
@@ -26,6 +27,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   late Future<List<Track>> _tracksFuture;
   bool _searching = false;
   String _searchQuery = '';
+  bool _isOfflineMode = false;
 
   @override
   void initState() {
@@ -34,11 +36,39 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<List<Track>> _fetchAndResolve({String? search}) async {
-    final tracks = await _api.fetchTracks(search: search);
-    if (widget.api == null && tracks.isNotEmpty) {
-      trackMetadataStore.resolveTracksInBackground(tracks);
+    try {
+      final tracks = await _api.fetchTracks(search: search);
+      if (widget.api == null && tracks.isNotEmpty) {
+        trackMetadataStore.resolveTracksInBackground(tracks);
+        await downloadService.cacheTracks(tracks);
+      }
+      if (mounted) {
+        setState(() {
+          _isOfflineMode = false;
+        });
+      }
+      return tracks;
+    } catch (e) {
+      final cached = await downloadService.getCachedTracks();
+      if (cached.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _isOfflineMode = true;
+          });
+        }
+        if (search != null && search.trim().isNotEmpty) {
+          final query = search.trim().toLowerCase();
+          return cached
+              .where((t) =>
+                  t.title.toLowerCase().contains(query) ||
+                  t.artist.toLowerCase().contains(query) ||
+                  t.album.toLowerCase().contains(query))
+              .toList();
+        }
+        return cached;
+      }
+      rethrow;
     }
-    return tracks;
   }
 
   @override
@@ -166,6 +196,30 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onRefresh: _reload,
             child: CustomScrollView(
               slivers: [
+                if (_isOfflineMode)
+                  SliverToBoxAdapter(
+                    child: Container(
+                      color: theme.colorScheme.errorContainer,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Row(
+                        children: [
+                          Icon(Icons.offline_bolt_rounded,
+                              size: 18, color: theme.colorScheme.onErrorContainer),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Sin conexión — Mostrando música guardada y descargada',
+                              style: TextStyle(
+                                color: theme.colorScheme.onErrorContainer,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 SliverToBoxAdapter(
                   child: Column(
                     children: [
@@ -201,6 +255,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             isScrollControlled: true,
                             useSafeArea: true,
                             builder: (_) => _ArtistsSheet(tracks: tracks),
+                          );
+                        },
+                      ),
+                      _LibraryCategoryTile(
+                        icon: Icons.download_rounded,
+                        title: 'Descargadas',
+                        count: '${downloadService.downloadedTracks.length}',
+                        onTap: () {
+                          showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            builder: (_) => _DownloadedTracksSheet(api: _api),
                           );
                         },
                       ),
@@ -303,6 +370,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       onTap: () => playerController.playTrack(
                         track,
                         queue: tracks,
+                        initialIndex: index,
                       ),
                     );
                   },
@@ -439,7 +507,7 @@ class _AlbumDetailSheet extends StatelessWidget {
                   subtitle: Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
                   trailing: Text(track.durationLabel),
                   onTap: () {
-                    playerController.playTrack(track, queue: tracks);
+                    playerController.playTrack(track, queue: tracks, initialIndex: index);
                     Navigator.of(context).pop();
                   },
                 );
@@ -580,7 +648,7 @@ class _ArtistDetailSheet extends StatelessWidget {
                   subtitle: Text(track.album, maxLines: 1, overflow: TextOverflow.ellipsis),
                   trailing: Text(track.durationLabel),
                   onTap: () {
-                    playerController.playTrack(track, queue: tracks);
+                    playerController.playTrack(track, queue: tracks, initialIndex: index);
                     Navigator.of(context).pop();
                   },
                 );
@@ -817,3 +885,124 @@ class _ServerDialogState extends State<_ServerDialog> {
     );
   }
 }
+
+class _DownloadedTracksSheet extends StatefulWidget {
+  const _DownloadedTracksSheet({required this.api});
+
+  final MusicApi api;
+
+  @override
+  State<_DownloadedTracksSheet> createState() => _DownloadedTracksSheetState();
+}
+
+class _DownloadedTracksSheetState extends State<_DownloadedTracksSheet> {
+  List<Track> _downloaded = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    await downloadService.init();
+    if (!mounted) return;
+    setState(() {
+      _downloaded = downloadService.downloadedTracks;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Descargadas (${_downloaded.length})'),
+        automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _downloaded.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.download_outlined,
+                            size: 56, color: Colors.grey),
+                        const SizedBox(height: 16),
+                        Text(
+                          'No hay canciones descargadas',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Toca el botón de descarga en el reproductor para guardar canciones para escuchar sin conexión.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  itemCount: _downloaded.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1, indent: 64),
+                  itemBuilder: (context, index) {
+                    final track = _downloaded[index];
+                    return ListTile(
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                      leading: TrackCoverImage(
+                        coverUrl: widget.api.coverUrlForTrackObject(track),
+                        width: 44,
+                        height: 44,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      title: Text(
+                        track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        track.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.download_done_rounded,
+                            color: Colors.green),
+                        tooltip: 'Eliminar descarga',
+                        onPressed: () async {
+                          await downloadService.removeDownload(track.id);
+                          await _load();
+                        },
+                      ),
+                      onTap: () {
+                        playerController.playQueue(_downloaded,
+                            initialIndex: index);
+                        Navigator.of(context).pop();
+                      },
+                    );
+                  },
+                ),
+    );
+  }
+}
+
