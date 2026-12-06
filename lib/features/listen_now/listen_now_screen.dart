@@ -457,11 +457,11 @@ class _ServerDialogState extends State<_ServerDialog> {
   }
 
   Future<void> _testConnection() async {
-    final candidate = _urlController.text;
+    final candidate = _urlController.text.trim();
     if (!ServerConfig.isValidUrl(candidate)) {
       setState(() {
         _statusIsError = true;
-        _statusMessage = 'Ingresa una URL válida (ej. http://192.168.0.29:8000)';
+        _statusMessage = 'Ingresa una URL válida (ej. https://loose-front-cognitive-sons.trycloudflare.com)';
       });
       return;
     }
@@ -536,11 +536,11 @@ class _ServerDialogState extends State<_ServerDialog> {
   }
 
   void _save() {
-    final candidate = _urlController.text;
+    final candidate = _urlController.text.trim();
     if (!ServerConfig.isValidUrl(candidate)) {
       setState(() {
         _statusIsError = true;
-        _statusMessage = 'Ingresa una URL válida (ej. http://192.168.0.29:8000)';
+        _statusMessage = 'Ingresa una URL válida (ej. https://loose-front-cognitive-sons.trycloudflare.com)';
       });
       return;
     }
@@ -559,9 +559,12 @@ class _ServerDialogState extends State<_ServerDialog> {
           TextField(
             controller: _urlController,
             keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            textCapitalization: TextCapitalization.none,
             decoration: const InputDecoration(
               labelText: 'URL del servidor',
-              hintText: 'http://192.168.0.29:8000',
+              hintText: 'https://loose-front-cognitive-sons.trycloudflare.com',
               border: OutlineInputBorder(),
             ),
           ),

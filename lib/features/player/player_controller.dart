@@ -158,11 +158,7 @@ class PlayerController extends ChangeNotifier {
       artUri: artUri,
     );
 
-    if (_injectedPlayer != null || kIsWeb) {
-      return AudioSource.uri(Uri.parse(url), tag: mediaItem);
-    } else {
-      return LockCachingAudioSource(Uri.parse(url), tag: mediaItem);
-    }
+    return AudioSource.uri(Uri.parse(url), tag: mediaItem);
   }
 
   Future<void> playQueue(List<Track> tracks, {int initialIndex = 0}) async {
