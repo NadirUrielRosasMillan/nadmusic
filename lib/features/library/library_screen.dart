@@ -363,9 +363,73 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      trailing: Text(
-                        track.durationLabel,
-                        style: theme.textTheme.bodySmall,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            track.durationLabel,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          PopupMenuButton<String>(
+                            icon: const Icon(Icons.more_vert, size: 20, color: Colors.grey),
+                            onSelected: (value) async {
+                              if (value == 'delete_server') {
+                                final confirm = await showDialog<bool>(
+                                  context: context,
+                                  builder: (context) => AlertDialog(
+                                    title: const Text('Eliminar del servidor'),
+                                    content: Text('¿Deseas eliminar "${track.title}" del servidor permanentemente?'),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+                                      FilledButton(
+                                        style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                                        onPressed: () => Navigator.of(context).pop(true),
+                                        child: const Text('Eliminar'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (confirm == true) {
+                                  try {
+                                    await _api.deleteTrackFromServer(track.id);
+                                    await downloadService.removeDownload(track.id);
+                                    _reload();
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(content: Text('Canción eliminada del servidor')),
+                                      );
+                                    }
+                                  } catch (err) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('Error al eliminar: $err')),
+                                      );
+                                    }
+                                  }
+                                }
+                              } else if (value == 'delete_download') {
+                                await downloadService.removeDownload(track.id);
+                                setState(() {});
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Descarga eliminada del dispositivo')),
+                                  );
+                                }
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              const PopupMenuItem(
+                                value: 'delete_server',
+                                child: Text('Eliminar del servidor', style: TextStyle(color: Colors.red)),
+                              ),
+                              if (downloadService.isDownloaded(track.id))
+                                const PopupMenuItem(
+                                  value: 'delete_download',
+                                  child: Text('Eliminar descarga local'),
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
                       onTap: () => playerController.playTrack(
                         track,
@@ -441,17 +505,52 @@ class _AlbumsSheet extends StatelessWidget {
   }
 }
 
-class _AlbumDetailSheet extends StatelessWidget {
+class _AlbumDetailSheet extends StatefulWidget {
   const _AlbumDetailSheet({required this.albumName, required this.tracks});
   final String albumName;
   final List<Track> tracks;
 
   @override
+  State<_AlbumDetailSheet> createState() => _AlbumDetailSheetState();
+}
+
+class _AlbumDetailSheetState extends State<_AlbumDetailSheet> {
+  bool _isDownloading = false;
+
+  Future<void> _downloadAlbum() async {
+    if (_isDownloading) return;
+    setState(() => _isDownloading = true);
+    int successCount = 0;
+    try {
+      for (final track in widget.tracks) {
+        if (!downloadService.isDownloaded(track.id)) {
+          try {
+            await downloadService.downloadTrack(track);
+            successCount++;
+          } catch (_) {}
+        }
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Álbum "${widget.albumName}" descargado ($successCount canciones nuevas)'),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isDownloading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final firstTrack = tracks.isNotEmpty ? tracks.first : null;
+    final firstTrack = widget.tracks.isNotEmpty ? widget.tracks.first : null;
+    final allDownloaded = widget.tracks.isNotEmpty && widget.tracks.every((t) => downloadService.isDownloaded(t.id));
+
     return Scaffold(
       appBar: AppBar(
-        title: Text(albumName),
+        title: Text(widget.albumName),
         automaticallyImplyLeading: false,
         actions: [
           IconButton(
@@ -477,17 +576,30 @@ class _AlbumDetailSheet extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(albumName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      Text(widget.albumName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 4),
-                      Text('${tracks.length} canciones'),
+                      Text('${widget.tracks.length} canciones'),
                       const SizedBox(height: 8),
-                      FilledButton.icon(
-                        onPressed: () {
-                          playerController.playQueue(tracks);
-                          Navigator.of(context).pop();
-                        },
-                        icon: const Icon(Icons.play_arrow),
-                        label: const Text('Reproducir álbum'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () {
+                              playerController.playQueue(widget.tracks);
+                              Navigator.of(context).pop();
+                            },
+                            icon: const Icon(Icons.play_arrow),
+                            label: const Text('Reproducir'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _isDownloading ? null : _downloadAlbum,
+                            icon: _isDownloading
+                                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                : Icon(allDownloaded ? Icons.download_done_rounded : Icons.download_rounded),
+                            label: Text(_isDownloading ? 'Descargando...' : (allDownloaded ? 'Descargado' : 'Descargar')),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -498,16 +610,28 @@ class _AlbumDetailSheet extends StatelessWidget {
           const Divider(),
           Expanded(
             child: ListView.builder(
-              itemCount: tracks.length,
+              itemCount: widget.tracks.length,
               itemBuilder: (context, index) {
-                final track = tracks[index];
+                final track = widget.tracks[index];
+                final isDownloaded = downloadService.isDownloaded(track.id);
                 return ListTile(
                   leading: Text('${index + 1}', style: const TextStyle(color: Colors.grey)),
                   title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  trailing: Text(track.durationLabel),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(track.durationLabel),
+                      const SizedBox(width: 8),
+                      Icon(
+                        isDownloaded ? Icons.download_done_rounded : Icons.download_outlined,
+                        size: 18,
+                        color: isDownloaded ? Theme.of(context).colorScheme.primary : Colors.grey,
+                      ),
+                    ],
+                  ),
                   onTap: () {
-                    playerController.playTrack(track, queue: tracks, initialIndex: index);
+                    playerController.playTrack(track, queue: widget.tracks, initialIndex: index);
                     Navigator.of(context).pop();
                   },
                 );

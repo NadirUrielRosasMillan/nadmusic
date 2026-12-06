@@ -247,6 +247,7 @@ class _PlayerSheetState extends State<PlayerSheet>
                           width: 220,
                           height: 220,
                           borderRadius: BorderRadius.circular(110), // Vinyl circular aesthetic!
+                          heroTag: 'track_cover_${track.id}',
                           boxShadow: [
                             BoxShadow(
                               color: dominantColor.withValues(alpha: isDark ? 0.6 : 0.3),

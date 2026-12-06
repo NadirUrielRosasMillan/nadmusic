@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/config.dart';
 import '../../core/metadata_store.dart';
+import '../../core/recent_service.dart';
 import '../../models/track.dart';
 import '../common/track_cover_image.dart';
 import '../player/player_controller.dart';
@@ -24,6 +25,17 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
   void initState() {
     super.initState();
     _tracksFuture = _fetchAndResolve();
+    playerController.addListener(_onPlayerChanged);
+  }
+
+  @override
+  void dispose() {
+    playerController.removeListener(_onPlayerChanged);
+    super.dispose();
+  }
+
+  void _onPlayerChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<List<Track>> _fetchAndResolve() async {
@@ -245,82 +257,96 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
                         const SizedBox(height: 24),
 
                         // Sección: Escuchado recientemente
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        (() {
+                          final recent = recentTracksService.tracks;
+                          if (recent.isEmpty) {
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: Text(
+                                'Aún no has reproducido ninguna canción recientemente.',
+                                style: theme.textTheme.bodyMedium?.copyWith(color: Colors.grey),
+                              ),
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                'Escuchado recientemente',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 20,
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Escuchado recientemente',
+                                      style: theme.textTheme.titleMedium?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 20,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                height: 190,
+                                child: ListView.builder(
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                                  itemCount: recent.length,
+                                  itemBuilder: (context, index) {
+                                    final track = recent[index];
+                                    return Container(
+                                      width: 130,
+                                      margin: const EdgeInsets.only(right: 14),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(16),
+                                        onTap: () => playerController.playTrack(
+                                          track,
+                                          queue: recent,
+                                          initialIndex: index,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            TrackCoverImage(
+                                              coverUrl: _api.coverUrlForTrackObject(track),
+                                              width: 130,
+                                              height: 130,
+                                              borderRadius: BorderRadius.circular(16),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: Colors.black.withValues(alpha: 0.1),
+                                                  blurRadius: 8,
+                                                  offset: const Offset(0, 4),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Text(
+                                              track.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                            Text(
+                                              track.artist,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.bodySmall,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
                             ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          height: 190,
-                          child: ListView.builder(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            itemCount: tracks.length,
-                            itemBuilder: (context, index) {
-                              final track = tracks[index];
-                              return Container(
-                                width: 130,
-                                margin: const EdgeInsets.only(right: 14),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(16),
-                                  onTap: () => playerController.playTrack(
-                                    track,
-                                    queue: tracks,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      TrackCoverImage(
-                                        coverUrl: _api
-                                            .coverUrlForTrackObject(track),
-                                        width: 130,
-                                        height: 130,
-                                        borderRadius:
-                                            BorderRadius.circular(16),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: Colors.black
-                                                .withValues(alpha: 0.1),
-                                            blurRadius: 8,
-                                            offset: const Offset(0, 4),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        track.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                      Text(
-                                        track.artist,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
+                          );
+                        })(),
 
                         const SizedBox(height: 24),
                         // Sección: Canciones Destacadas
@@ -452,6 +478,48 @@ class _ServerDialogState extends State<_ServerDialog> {
     }
   }
 
+  Future<void> _resetServerLibrary() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Empezar desde cero?'),
+        content: const Text('Esto borrará todas las canciones y archivos guardados en el servidor permanentemente.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Borrar todo'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    setState(() {
+      _testing = true;
+      _statusMessage = 'Reiniciando biblioteca...';
+    });
+
+    try {
+      await widget.api.resetLibrary();
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _statusIsError = false;
+        _statusMessage = 'Biblioteca reiniciada a cero con éxito.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _statusIsError = true;
+        _statusMessage = 'Error al reiniciar: $e';
+      });
+    }
+  }
+
   void _save() {
     final candidate = _urlController.text;
     if (!ServerConfig.isValidUrl(candidate)) {
@@ -499,6 +567,16 @@ class _ServerDialogState extends State<_ServerDialog> {
               ),
             ),
           ],
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.red,
+              side: const BorderSide(color: Colors.red),
+            ),
+            onPressed: _testing ? null : _resetServerLibrary,
+            icon: const Icon(Icons.delete_forever),
+            label: const Text('Borrar todo y empezar de cero'),
+          ),
         ],
       ),
       actions: [

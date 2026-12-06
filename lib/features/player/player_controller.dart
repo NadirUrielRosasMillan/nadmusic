@@ -7,6 +7,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 
 import '../../core/config.dart';
 import '../../core/metadata_store.dart';
+import '../../core/recent_service.dart';
 import '../../models/track.dart';
 
 enum PlayerRepeatMode { off, all, one }
@@ -246,12 +247,16 @@ class PlayerController extends ChangeNotifier {
         initialIndex: _currentIndex,
         initialPosition: Duration.zero,
       );
+      if (kIsWeb && _currentIndex >= 0 && _currentIndex < _queue.length) {
+        await player.seek(Duration.zero, index: _currentIndex);
+      }
       await player.setShuffleModeEnabled(_isShuffle);
       await player.setLoopMode(_toLoopMode(_repeatMode));
       _hasLoadedQueue = true;
       _loading = false;
       notifyListeners();
       await player.play();
+      recentTracksService.addTrack(rawTrack);
     } catch (error) {
       _hasLoadedQueue = false;
       _loading = false;

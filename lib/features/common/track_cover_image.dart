@@ -10,6 +10,7 @@ class TrackCoverImage extends StatelessWidget {
     this.boxShadow,
     this.iconSize,
     this.fallbackIcon = Icons.music_note,
+    this.heroTag,
   });
 
   final String coverUrl;
@@ -19,6 +20,7 @@ class TrackCoverImage extends StatelessWidget {
   final List<BoxShadow>? boxShadow;
   final double? iconSize;
   final IconData fallbackIcon;
+  final String? heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -44,56 +46,68 @@ class TrackCoverImage extends StatelessWidget {
       );
     }
 
+    Widget content;
     if (coverUrl.isEmpty) {
-      return Container(
+      content = Container(
         decoration: BoxDecoration(
           borderRadius: effectiveRadius,
           boxShadow: boxShadow,
         ),
         child: fallbackContainer(),
       );
+    } else {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final memWidth = (width * dpr).round().clamp(32, 1024);
+      final memHeight = (height * dpr).round().clamp(32, 1024);
+
+      content = Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          borderRadius: effectiveRadius,
+          boxShadow: boxShadow,
+        ),
+        child: ClipRRect(
+          borderRadius: effectiveRadius,
+          child: Image.network(
+            coverUrl,
+            width: width,
+            height: height,
+            cacheWidth: memWidth,
+            cacheHeight: memHeight,
+            fit: BoxFit.cover,
+            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return Container(
+                width: width,
+                height: height,
+                color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
+                child: Center(
+                  child: SizedBox(
+                    width: width * 0.25,
+                    height: height * 0.25,
+                    child: const CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              );
+            },
+            errorBuilder: (context, error, stackTrace) {
+              return fallbackContainer();
+            },
+          ),
+        ),
+      );
     }
 
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    final memWidth = (width * dpr).round().clamp(32, 1024);
-    final memHeight = (height * dpr).round().clamp(32, 1024);
-
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        borderRadius: effectiveRadius,
-        boxShadow: boxShadow,
-      ),
-      child: ClipRRect(
-        borderRadius: effectiveRadius,
-        child: Image.network(
-          coverUrl,
-          width: width,
-          height: height,
-          cacheWidth: memWidth,
-          cacheHeight: memHeight,
-          fit: BoxFit.cover,
-          loadingBuilder: (context, child, loadingProgress) {
-            if (loadingProgress == null) return child;
-            return Container(
-              width: width,
-              height: height,
-              color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
-              child: Center(
-                child: SizedBox(
-                  width: width * 0.25,
-                  height: height * 0.25,
-                  child: const CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            );
-          },
-          errorBuilder: (context, error, stackTrace) {
-            return fallbackContainer();
-          },
+    if (heroTag != null) {
+      return Hero(
+        tag: heroTag!,
+        child: Material(
+          color: Colors.transparent,
+          child: content,
         ),
-      ),
-    );
+      );
+    }
+    return content;
   }
 }
