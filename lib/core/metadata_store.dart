@@ -104,6 +104,16 @@ class TrackMetadataStore extends ChangeNotifier {
     }
   }
 
+  Future<void> clearCache() async {
+    _cache.clear();
+    _attemptedIds.clear();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefsKey);
+    } catch (_) {}
+    notifyListeners();
+  }
+
   Track displayTrack(Track raw) {
     final normalized = raw.normalized();
     final cached = _cache[raw.id];

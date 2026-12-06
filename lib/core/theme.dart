@@ -1,38 +1,38 @@
 import 'package:flutter/material.dart';
 
-class AppleMusicTheme {
-  static const Color primaryRed = Color(0xFFFA233B);
-  static const Color darkBackground = Color(0xFF000000);
-  static const Color darkSurface = Color(0xFF1C1C1E);
-  static const Color darkCard = Color(0xFF2C2C2E);
+class NadMusicTheme {
+  static const Color primaryGreen = Color(0xFF1DB954); // Spotify vibe
+  static const Color darkBackground = Color(0xFF121212); // Rich charcoal
+  static const Color darkSurface = Color(0xFF1E1E24);
+  static const Color darkCard = Color(0xFF28282E);
 
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: primaryRed,
-        primary: primaryRed,
+        seedColor: primaryGreen,
+        primary: primaryGreen,
         brightness: Brightness.light,
       ),
-      scaffoldBackgroundColor: Colors.white,
+      scaffoldBackgroundColor: const Color(0xFFF8F9FA),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.white,
+        backgroundColor: Color(0xFFF8F9FA),
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
-          color: Colors.black,
-          fontSize: 32,
+          color: Color(0xFF1A1A1A),
+          fontSize: 26,
           fontWeight: FontWeight.bold,
           letterSpacing: -0.5,
         ),
       ),
       cardTheme: CardThemeData(
-        color: Colors.grey.shade100,
+        color: Colors.white,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
         ),
       ),
     );
@@ -43,8 +43,8 @@ class AppleMusicTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: primaryRed,
-        primary: primaryRed,
+        seedColor: primaryGreen,
+        primary: primaryGreen,
         brightness: Brightness.dark,
         surface: darkSurface,
       ),
@@ -56,7 +56,7 @@ class AppleMusicTheme {
         centerTitle: false,
         titleTextStyle: TextStyle(
           color: Colors.white,
-          fontSize: 32,
+          fontSize: 26,
           fontWeight: FontWeight.bold,
           letterSpacing: -0.5,
         ),
@@ -65,7 +65,7 @@ class AppleMusicTheme {
         color: darkCard,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
+          borderRadius: BorderRadius.all(Radius.circular(12)),
         ),
       ),
     );

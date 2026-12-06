@@ -504,6 +504,7 @@ class _ServerDialogState extends State<_ServerDialog> {
 
     try {
       await widget.api.resetLibrary();
+      await trackMetadataStore.clearCache();
       if (!mounted) return;
       setState(() {
         _testing = false;

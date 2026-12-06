@@ -60,6 +60,8 @@ def read_tags(path: Path) -> dict[str, Any]:
 
         title = first("title")
         artist = first("artist") or first("albumartist")
+        if artist and "," in artist:
+            artist = artist.split(",")[0].strip()
         album = first("album")
         track_no = _parse_int(first("tracknumber"))
         year = _parse_int((first("date") or "")[:4])

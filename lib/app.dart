@@ -11,8 +11,8 @@ class NadMusicApp extends StatelessWidget {
     return MaterialApp(
       title: 'NadMusic',
       debugShowCheckedModeBanner: false,
-      theme: AppleMusicTheme.lightTheme,
-      darkTheme: AppleMusicTheme.darkTheme,
+      theme: NadMusicTheme.lightTheme,
+      darkTheme: NadMusicTheme.darkTheme,
       themeMode: ThemeMode.system,
       home: const MainNavigationScreen(),
     );

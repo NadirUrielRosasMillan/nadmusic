@@ -373,7 +373,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           PopupMenuButton<String>(
                             icon: const Icon(Icons.more_vert, size: 20, color: Colors.grey),
                             onSelected: (value) async {
-                              if (value == 'delete_server') {
+                              if (value == 'play_next') {
+                                playerController.playNext(track);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Se reproducirá a continuación'), duration: Duration(seconds: 2)),
+                                );
+                              } else if (value == 'add_to_queue') {
+                                playerController.addToQueue(track);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Añadida a la cola de reproducción'), duration: Duration(seconds: 2)),
+                                );
+                              } else if (value == 'delete_server') {
                                 final confirm = await showDialog<bool>(
                                   context: context,
                                   builder: (context) => AlertDialog(
@@ -396,13 +406,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                     _reload();
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Canción eliminada del servidor')),
+                                        const SnackBar(content: Text('Canción eliminada del servidor'), duration: Duration(seconds: 2)),
                                       );
                                     }
                                   } catch (err) {
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text('Error al eliminar: $err')),
+                                        SnackBar(content: Text('Error al eliminar: $err'), duration: Duration(seconds: 2)),
                                       );
                                     }
                                   }
@@ -412,12 +422,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 setState(() {});
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Descarga eliminada del dispositivo')),
+                                    const SnackBar(content: Text('Descarga eliminada del dispositivo'), duration: Duration(seconds: 2)),
                                   );
                                 }
                               }
                             },
                             itemBuilder: (context) => [
+                              const PopupMenuItem(
+                                value: 'play_next',
+                                child: Text('Reproducir siguiente'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'add_to_queue',
+                                child: Text('Añadir a la cola'),
+                              ),
+                              const PopupMenuDivider(),
                               const PopupMenuItem(
                                 value: 'delete_server',
                                 child: Text('Eliminar del servidor', style: TextStyle(color: Colors.red)),
@@ -431,11 +450,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           ),
                         ],
                       ),
-                      onTap: () => playerController.playTrack(
-                        track,
-                        queue: tracks,
-                        initialIndex: index,
-                      ),
+                      onTap: () => playerController.playTrack(track),
                     );
                   },
                 ),

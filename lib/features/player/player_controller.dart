@@ -204,6 +204,48 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  Future<void> playNext(Track track) async {
+    if (_queue.isEmpty || !_hasLoadedQueue || _player == null) {
+      await playTrack(track);
+      return;
+    }
+    final insertIndex = (_currentIndex >= 0 && _currentIndex < _queue.length) ? _currentIndex + 1 : _queue.length;
+    _queue.insert(insertIndex, track);
+    try {
+      final source = _buildAudioSource(track);
+      final currentSource = _player?.audioSource;
+      if (currentSource is ConcatenatingAudioSource) {
+        await currentSource.insert(insertIndex, source);
+      } else {
+        final sources = _queue.map(_buildAudioSource).toList(growable: false);
+        final pos = _player?.position ?? Duration.zero;
+        await _player?.setAudioSources(sources, initialIndex: _currentIndex, initialPosition: pos);
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  Future<void> addToQueue(Track track) async {
+    if (_queue.isEmpty || !_hasLoadedQueue || _player == null) {
+      await playTrack(track);
+      return;
+    }
+    final insertIndex = _queue.length;
+    _queue.add(track);
+    try {
+      final source = _buildAudioSource(track);
+      final currentSource = _player?.audioSource;
+      if (currentSource is ConcatenatingAudioSource) {
+        await currentSource.add(source);
+      } else {
+        final sources = _queue.map(_buildAudioSource).toList(growable: false);
+        final pos = _player?.position ?? Duration.zero;
+        await _player?.setAudioSources(sources, initialIndex: _currentIndex, initialPosition: pos);
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
   Future<void> _seekToIndexAndPlay(int index) async {
     final player = _ensurePlayer();
     _loading = true;
