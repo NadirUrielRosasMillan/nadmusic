@@ -67,7 +67,17 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Escuchar'),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset('assets/images/logo.png', width: 28, height: 28),
+            ),
+            const SizedBox(width: 10),
+            const Text('NadMusic'),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Configurar Servidor',
@@ -192,7 +202,7 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 const Text(
-                                  'Tu Biblioteca NadMusic',
+                                  'Tu Biblioteca',
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 24,
@@ -298,46 +308,50 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
                                     return Container(
                                       width: 130,
                                       margin: const EdgeInsets.only(right: 14),
-                                      child: InkWell(
+                                      child: Material(
+                                        color: Colors.transparent,
                                         borderRadius: BorderRadius.circular(16),
-                                        onTap: () => playerController.playTrack(
-                                          track,
-                                          queue: recent,
-                                          initialIndex: index,
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            TrackCoverImage(
-                                              coverUrl: _api.coverUrlForTrackObject(track),
-                                              width: 130,
-                                              height: 130,
-                                              borderRadius: BorderRadius.circular(16),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: Colors.black.withValues(alpha: 0.1),
-                                                  blurRadius: 8,
-                                                  offset: const Offset(0, 4),
-                                                ),
-                                              ],
-                                            ),
-                                            const SizedBox(height: 8),
-                                            Text(
-                                              track.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 14,
+                                        child: InkWell(
+                                          borderRadius: BorderRadius.circular(16),
+                                          onTap: () => playerController.playTrack(
+                                            track,
+                                            queue: recent,
+                                            initialIndex: index,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              TrackCoverImage(
+                                                coverUrl: _api.coverUrlForTrackObject(track),
+                                                width: 130,
+                                                height: 130,
+                                                borderRadius: BorderRadius.circular(16),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black.withValues(alpha: 0.1),
+                                                    blurRadius: 8,
+                                                    offset: const Offset(0, 4),
+                                                  ),
+                                                ],
                                               ),
-                                            ),
-                                            Text(
-                                              track.artist,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: theme.textTheme.bodySmall,
-                                            ),
-                                          ],
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                track.title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w600,
+                                                  fontSize: 14,
+                                                ),
+                                              ),
+                                              Text(
+                                                track.artist,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: theme.textTheme.bodySmall,
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     );

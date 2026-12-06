@@ -1,38 +1,38 @@
 import 'package:flutter/material.dart';
 
 class NadMusicTheme {
-  static const Color primaryGreen = Color(0xFF1DB954); // Spotify vibe
-  static const Color darkBackground = Color(0xFF121212); // Rich charcoal
-  static const Color darkSurface = Color(0xFF1E1E24);
-  static const Color darkCard = Color(0xFF28282E);
+  static const Color primaryAccent = Color(0xFFFA233B); // Classy crimson accent
+  static const Color darkBackground = Color(0xFF0C0C0E); // Deep obsidian
+  static const Color darkSurface = Color(0xFF1C1C1E);
+  static const Color darkCard = Color(0xFF2C2C2E);
 
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: primaryGreen,
-        primary: primaryGreen,
+        seedColor: primaryAccent,
+        primary: primaryAccent,
         brightness: Brightness.light,
       ),
-      scaffoldBackgroundColor: const Color(0xFFF8F9FA),
+      scaffoldBackgroundColor: Colors.white,
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFFF8F9FA),
+        backgroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
-          color: Color(0xFF1A1A1A),
-          fontSize: 26,
+          color: Colors.black,
+          fontSize: 28,
           fontWeight: FontWeight.bold,
           letterSpacing: -0.5,
         ),
       ),
       cardTheme: CardThemeData(
-        color: Colors.white,
+        color: Colors.grey.shade100,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
         ),
       ),
     );
@@ -43,8 +43,8 @@ class NadMusicTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: primaryGreen,
-        primary: primaryGreen,
+        seedColor: primaryAccent,
+        primary: primaryAccent,
         brightness: Brightness.dark,
         surface: darkSurface,
       ),
@@ -56,7 +56,7 @@ class NadMusicTheme {
         centerTitle: false,
         titleTextStyle: TextStyle(
           color: Colors.white,
-          fontSize: 26,
+          fontSize: 28,
           fontWeight: FontWeight.bold,
           letterSpacing: -0.5,
         ),
@@ -65,7 +65,7 @@ class NadMusicTheme {
         color: darkCard,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(12)),
+          borderRadius: BorderRadius.all(Radius.circular(16)),
         ),
       ),
     );

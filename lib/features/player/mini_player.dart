@@ -61,22 +61,7 @@ class MiniPlayer extends StatelessWidget {
                   borderRadius: BorderRadius.circular(18),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    onTap: () {
-                      showModalBottomSheet<void>(
-                        context: context,
-                        isScrollControlled: true,
-                        useSafeArea: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (modalContext) {
-                          final sheetHeight =
-                              MediaQuery.of(modalContext).size.height * 0.88;
-                          return SizedBox(
-                            height: sheetHeight,
-                            child: const PlayerSheet(),
-                          );
-                        },
-                      );
-                    },
+                    onTap: () => _openPlayerSheet(context),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -182,6 +167,22 @@ class MiniPlayer extends StatelessWidget {
               ),
             ),
           ),
+        );
+      },
+    );
+  }
+
+  void _openPlayerSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (modalContext) {
+        final sheetHeight = MediaQuery.of(modalContext).size.height * 0.88;
+        return SizedBox(
+          height: sheetHeight,
+          child: const PlayerSheet(),
         );
       },
     );

@@ -29,18 +29,27 @@ class TrackCoverImage extends StatelessWidget {
     final effectiveIconSize = iconSize ?? (width * 0.45);
 
     Widget fallbackContainer() {
-      return Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: theme.colorScheme.primaryContainer,
-          borderRadius: effectiveRadius,
-        ),
-        child: Center(
-          child: Icon(
-            fallbackIcon,
-            size: effectiveIconSize,
-            color: theme.colorScheme.primary,
+      return ClipRRect(
+        borderRadius: effectiveRadius,
+        child: Image.asset(
+          'assets/images/logo.png',
+          width: width,
+          height: height,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Container(
+            width: width,
+            height: height,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primaryContainer,
+              borderRadius: effectiveRadius,
+            ),
+            child: Center(
+              child: Icon(
+                fallbackIcon,
+                size: effectiveIconSize,
+                color: theme.colorScheme.primary,
+              ),
+            ),
           ),
         ),
       );
