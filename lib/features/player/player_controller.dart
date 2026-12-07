@@ -226,7 +226,6 @@ class PlayerController extends ChangeNotifier {
       await playTrack(track);
       return;
     }
-    final insertIndex = _queue.length;
     _queue.add(track);
     try {
       final source = _buildAudioSource(track);

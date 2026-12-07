@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:palette_generator/palette_generator.dart';
 
 import '../../core/api.dart';
-import '../../core/download_service.dart';
 import '../../core/lyrics_service.dart';
 import '../../core/metadata_store.dart';
 import '../../models/track.dart';
@@ -24,7 +22,6 @@ class _PlayerSheetState extends State<PlayerSheet> {
   int? _lastTrackId;
   LyricsResult? _lyrics;
   bool _loadingLyrics = false;
-  double _volume = 1.0;
 
   final ScrollController _lyricsScrollController = ScrollController();
   final Map<int, GlobalKey> _lineKeys = {};
@@ -140,8 +137,6 @@ class _PlayerSheetState extends State<PlayerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return AnimatedBuilder(
       animation: playerController,
       builder: (context, _) {
@@ -191,7 +186,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Header: Small Artwork + Title & Artist + Menu
+                  // Header: Small Artwork + Title & Artist + Queue + Menu
                   Row(
                     children: [
                       TrackCoverImage(
@@ -449,10 +444,6 @@ class _LyricsSheet extends StatefulWidget {
 class _LyricsSheetState extends State<_LyricsSheet> {
   LyricsResult? _lyrics;
   bool _loading = true;
-  bool _searchMode = false;
-  bool _searching = false;
-  final TextEditingController _searchController = TextEditingController();
-  List<LyricsResult> _searchResults = [];
 
   final ScrollController _scrollController = ScrollController();
   final Map<int, GlobalKey> _lineKeys = {};
@@ -467,7 +458,6 @@ class _LyricsSheetState extends State<_LyricsSheet> {
 
   @override
   void dispose() {
-    _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -498,55 +488,6 @@ class _LyricsSheetState extends State<_LyricsSheet> {
         });
       }
     }
-  }
-
-  Future<void> _performSearch(String query) async {
-    if (query.trim().isEmpty) return;
-    setState(() {
-      _searching = true;
-    });
-
-    try {
-      final candidates = await trackMetadataStore.searchMetadataCandidates(query);
-      final results = <LyricsResult>[];
-
-      for (final c in candidates) {
-        final res = await lyricsService.getLyricsForTrack(
-          Track(
-            id: -1,
-            title: c.title,
-            artist: c.artist,
-            album: c.album ?? '',
-          ),
-        );
-        if (res != null && res.hasAnyLyrics) {
-          results.add(res);
-        }
-      }
-
-      if (mounted) {
-        setState(() {
-          _searching = false;
-          _searchResults = results;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _searching = false;
-        });
-      }
-    }
-  }
-
-  void _selectSearchResult(LyricsResult result) {
-    setState(() {
-      _lyrics = result;
-      _searchMode = false;
-      _userScrolled = false;
-      _lastActiveIndex = -1;
-      _lineKeys.clear();
-    });
   }
 
   int _findActiveLineIndex(List<LrcLine> lines, Duration position) {
