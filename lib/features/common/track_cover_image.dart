@@ -66,8 +66,8 @@ class TrackCoverImage extends StatelessWidget {
       );
     } else {
       final dpr = MediaQuery.devicePixelRatioOf(context);
-      final memWidth = (width * dpr).round().clamp(32, 1024);
-      final memHeight = (height * dpr).round().clamp(32, 1024);
+      final memWidth = width.isFinite ? (width * dpr).round().clamp(32, 1024) : 512;
+      final memHeight = height.isFinite ? (height * dpr).round().clamp(32, 1024) : 512;
 
       content = Container(
         width: width,

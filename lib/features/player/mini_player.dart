@@ -28,29 +28,24 @@ class MiniPlayer extends StatelessWidget {
             : 0.0;
 
         final theme = Theme.of(context);
-        final isDark = theme.brightness == Brightness.dark;
 
         return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              filter: ImageFilter.blur(sigmaX: 35, sigmaY: 35),
               child: Container(
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF1C1C1E).withValues(alpha: 0.8)
-                      : const Color(0xFFF9F9FB).withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(18),
+                  color: const Color(0xFF1A1A22).withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.12)
-                        : Colors.black.withValues(alpha: 0.08),
+                    color: Colors.white.withValues(alpha: 0.25),
                     width: 1.0,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.1),
+                      color: Colors.black.withValues(alpha: 0.25),
                       blurRadius: 20,
                       offset: const Offset(0, 6),
                     ),
@@ -58,109 +53,120 @@ class MiniPlayer extends StatelessWidget {
                 ),
                 child: Material(
                   color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(20),
                   clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => _openPlayerSheet(context),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          height: 2.5,
-                          child: LinearProgressIndicator(
-                            value: progress,
-                            backgroundColor: Colors.transparent,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              theme.colorScheme.primary,
+                  child: GestureDetector(
+                    onHorizontalDragEnd: (details) {
+                      if (details.primaryVelocity != null) {
+                        if (details.primaryVelocity! < -200) {
+                          if (playerController.hasNext) playerController.next();
+                        } else if (details.primaryVelocity! > 200) {
+                          if (playerController.hasPrevious) playerController.previous();
+                        }
+                      }
+                    },
+                    child: InkWell(
+                      onTap: () => _openPlayerSheet(context),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            height: 2.5,
+                            child: LinearProgressIndicator(
+                              value: progress,
+                              backgroundColor: Colors.transparent,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                theme.colorScheme.primary,
+                              ),
                             ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          child: Row(
-                            children: [
-                              TrackCoverImage(
-                                coverUrl: defaultMusicApi.coverUrlForTrackObject(track),
-                                width: 44,
-                                height: 44,
-                                borderRadius: BorderRadius.circular(12),
-                                fallbackIcon: error != null
-                                    ? Icons.error_outline
-                                    : Icons.music_note,
-                                heroTag: 'track_cover_${track.id}',
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      track.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 15,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      error ?? track.artist,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: error != null
-                                            ? theme.colorScheme.error
-                                            : theme.colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              children: [
+                                TrackCoverImage(
+                                  coverUrl: defaultMusicApi.coverUrlForTrackObject(track),
+                                  width: 44,
+                                  height: 44,
+                                  borderRadius: BorderRadius.circular(12),
+                                  fallbackIcon: error != null
+                                      ? Icons.error_outline
+                                      : Icons.music_note,
+                                  heroTag: 'track_cover_${track.id}',
                                 ),
-                              ),
-                              if (playerController.loading)
-                                const SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                                )
-                              else if (error != null)
-                                IconButton(
-                                  tooltip: 'Reintentar',
-                                  onPressed: playerController.retryCurrent,
-                                  icon: const Icon(Icons.refresh),
-                                )
-                              else ...[
-                                IconButton(
-                                  tooltip: playerController.isPlaying
-                                      ? 'Pausar'
-                                      : 'Reproducir',
-                                  onPressed: playerController.togglePlayPause,
-                                  icon: Icon(
-                                    playerController.isPlaying
-                                        ? Icons.pause_rounded
-                                        : Icons.play_arrow_rounded,
-                                    size: 32,
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        track.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        error ?? track.artist,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall?.copyWith(
+                                          color: error != null
+                                              ? theme.colorScheme.error
+                                              : theme.colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                IconButton(
-                                  tooltip: 'Siguiente',
-                                  onPressed: playerController.hasNext
-                                      ? playerController.next
-                                      : null,
-                                  icon: const Icon(
-                                    Icons.skip_next_rounded,
-                                    size: 28,
+                                if (playerController.loading)
+                                  const SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                                  )
+                                else if (error != null)
+                                  IconButton(
+                                    tooltip: 'Reintentar',
+                                    onPressed: playerController.retryCurrent,
+                                    icon: const Icon(Icons.refresh),
+                                  )
+                                else ...[
+                                  IconButton(
+                                    tooltip: playerController.isPlaying
+                                        ? 'Pausar'
+                                        : 'Reproducir',
+                                    onPressed: playerController.togglePlayPause,
+                                    icon: Icon(
+                                      playerController.isPlaying
+                                          ? Icons.pause_rounded
+                                          : Icons.play_arrow_rounded,
+                                      size: 32,
+                                    ),
                                   ),
-                                ),
+                                  IconButton(
+                                    tooltip: 'Siguiente',
+                                    onPressed: playerController.hasNext
+                                        ? playerController.next
+                                        : null,
+                                    icon: const Icon(
+                                      Icons.skip_next_rounded,
+                                      size: 28,
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -173,15 +179,17 @@ class MiniPlayer extends StatelessWidget {
   }
 
   void _openPlayerSheet(BuildContext context) {
+    final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      useSafeArea: true,
+      useSafeArea: !isLandscape,
       backgroundColor: Colors.transparent,
       builder: (modalContext) {
-        final sheetHeight = MediaQuery.of(modalContext).size.height * 0.88;
+        final sheetHeight = MediaQuery.of(modalContext).size.height * (isLandscape ? 1.0 : 0.92);
         return SizedBox(
           height: sheetHeight,
+          width: double.infinity,
           child: const PlayerSheet(),
         );
       },

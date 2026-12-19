@@ -77,7 +77,39 @@ def read_tags(path: Path) -> dict[str, Any]:
     }
 
 
+def _crop_to_square(data: bytes) -> bytes:
+    try:
+        from io import BytesIO
+        from PIL import Image
+        img = Image.open(BytesIO(data))
+        w, h = img.size
+        if w == h:
+            return data
+        min_dim = min(w, h)
+        left = (w - min_dim) // 2
+        top = (h - min_dim) // 2
+        right = left + min_dim
+        bottom = top + min_dim
+        cropped = img.crop((left, top, right, bottom))
+
+        output = BytesIO()
+        fmt = img.format if img.format in ("JPEG", "PNG") else "JPEG"
+        cropped.save(output, format=fmt, quality=92)
+        return output.getvalue()
+    except Exception:
+        return data
+
+
 def extract_cover(path: Path) -> tuple[bytes, str] | None:
+    """Devuelve (bytes, mime) de la carátula incrustada o de un archivo vecino, recortada a 1:1."""
+    res = _extract_raw_cover(path)
+    if res is None:
+        return None
+    raw_bytes, mime = res
+    return _crop_to_square(raw_bytes), mime
+
+
+def _extract_raw_cover(path: Path) -> tuple[bytes, str] | None:
     """Devuelve (bytes, mime) de la carátula incrustada o de un archivo vecino."""
     try:
         audio = mutagen.File(path)

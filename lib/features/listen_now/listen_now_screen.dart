@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
@@ -81,20 +82,12 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
         actions: [
           IconButton(
             tooltip: 'Configurar Servidor',
-            icon: const Icon(Icons.dns_outlined),
+            icon: const Icon(CupertinoIcons.slider_horizontal_3),
             onPressed: _openServerDialog,
           ),
           IconButton(
             tooltip: 'Perfil / Ajustes',
-            icon: CircleAvatar(
-              radius: 14,
-              backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.2),
-              child: Icon(
-                Icons.person,
-                size: 18,
-                color: theme.colorScheme.primary,
-              ),
-            ),
+            icon: const Icon(CupertinoIcons.person_crop_circle, size: 24),
             onPressed: _openServerDialog,
           ),
           const SizedBox(width: 8),
@@ -154,118 +147,11 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
             child: CustomScrollView(
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.only(top: 8),
                   sliver: SliverToBoxAdapter(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Top Action Hero Card
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Container(
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: isDark
-                                    ? [
-                                        const Color(0xFFFA233B),
-                                        const Color(0xFF8B0000),
-                                      ]
-                                    : [
-                                        const Color(0xFFFF416C),
-                                        const Color(0xFFFF4B2B),
-                                      ],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              borderRadius: BorderRadius.circular(20),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(0xFFFA233B)
-                                      .withValues(alpha: 0.3),
-                                  blurRadius: 16,
-                                  offset: const Offset(0, 8),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'ESTACIÓN DE MÚSICA',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 1.2,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                const Text(
-                                  'Tu Biblioteca',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                Row(
-                                  children: [
-                                    ElevatedButton.icon(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.white,
-                                        foregroundColor: Colors.black,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(24),
-                                        ),
-                                      ),
-                                      onPressed: () =>
-                                          playerController.playQueue(
-                                        tracks,
-                                        initialIndex: 0,
-                                      ),
-                                      icon: const Icon(Icons.play_arrow),
-                                      label: const Text(
-                                        'Reproducir',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: Colors.white,
-                                        side: const BorderSide(
-                                          color: Colors.white,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(24),
-                                        ),
-                                      ),
-                                      onPressed: () {
-                                        playerController.playQueue(
-                                          tracks,
-                                          initialIndex: 0,
-                                        );
-                                        if (!playerController.isShuffle) {
-                                          playerController.toggleShuffle();
-                                        }
-                                      },
-                                      icon: const Icon(Icons.shuffle),
-                                      label: const Text('Aleatorio'),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-
                         // Sección: Escuchado recientemente
                         (() {
                           final recent = recentTracksService.tracks;
@@ -422,6 +308,9 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
                       );
                     },
                   ),
+                ),
+                const SliverPadding(
+                  padding: EdgeInsets.only(bottom: 120),
                 ),
               ],
             ),
