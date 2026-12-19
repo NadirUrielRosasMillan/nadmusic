@@ -166,8 +166,6 @@ class _PlayerSheetState extends State<PlayerSheet> {
             _palette?.darkMutedColor?.color ??
             const Color(0xFF0F172A);
 
-        final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
-
         return ClipRRect(
           borderRadius: BorderRadius.circular(28),
           child: AnimatedContainer(
@@ -275,28 +273,6 @@ class _PlayerSheetState extends State<PlayerSheet> {
                 ),
               ],
             ),
-          ),
-        );
-                        context,
-                        track,
-                        position,
-                        duration,
-                        maxMs,
-                        valueMs,
-                      );
-                    }
-                    return _buildPortraitLayout(
-                      context,
-                      track,
-                      position,
-                      duration,
-                      maxMs,
-                      valueMs,
-                    );
-                  },
-                ),
-              ),
-            ],
           ),
         );
       },

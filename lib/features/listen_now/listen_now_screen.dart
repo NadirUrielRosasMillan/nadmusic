@@ -64,7 +64,6 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
       appBar: AppBar(
