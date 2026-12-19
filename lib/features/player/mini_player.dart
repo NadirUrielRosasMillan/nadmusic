@@ -180,17 +180,41 @@ class MiniPlayer extends StatelessWidget {
 
   void _openPlayerSheet(BuildContext context) {
     final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
-    showModalBottomSheet<void>(
+
+    showGeneralDialog<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: !isLandscape,
-      backgroundColor: Colors.transparent,
-      builder: (modalContext) {
-        final sheetHeight = MediaQuery.of(modalContext).size.height * (isLandscape ? 1.0 : 0.92);
-        return SizedBox(
-          height: sheetHeight,
-          width: double.infinity,
-          child: const PlayerSheet(),
+      barrierDismissible: true,
+      barrierLabel: 'Cerrar reproductor',
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 400),
+      pageBuilder: (ctx, anim1, anim2) {
+        final sheetHeight = MediaQuery.of(ctx).size.height * (isLandscape ? 1.0 : 0.92);
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(
+            height: sheetHeight,
+            width: double.infinity,
+            child: const PlayerSheet(),
+          ),
+        );
+      },
+      transitionBuilder: (ctx, animation, secondaryAnimation, child) {
+        final curve = CurvedAnimation(
+          parent: animation,
+          curve: Curves.fastOutSlowIn,
+        );
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.0, 0.25),
+            end: Offset.zero,
+          ).animate(curve),
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.90, end: 1.0).animate(curve),
+            child: FadeTransition(
+              opacity: animation,
+              child: child,
+            ),
+          ),
         );
       },
     );

@@ -108,15 +108,23 @@ class TrackCoverImage extends StatelessWidget {
       );
     }
 
+    final mainContent = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 350),
+      child: KeyedSubtree(
+        key: ValueKey(coverUrl),
+        child: content,
+      ),
+    );
+
     if (heroTag != null) {
       return Hero(
         tag: heroTag!,
         child: Material(
           color: Colors.transparent,
-          child: content,
+          child: mainContent,
         ),
       );
     }
-    return content;
+    return mainContent;
   }
 }

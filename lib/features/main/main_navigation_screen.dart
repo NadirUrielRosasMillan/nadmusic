@@ -35,17 +35,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const MiniPlayer(),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(26),
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 35, sigmaY: 35),
                 child: Container(
                   decoration: BoxDecoration(
                     color: const Color(0xFF1A1A22).withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(26),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.25),
                       width: 1.0,
@@ -60,9 +60,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   ),
                   child: SafeArea(
                     top: false,
+                    minimum: const EdgeInsets.only(bottom: 2),
                     child: Container(
-                      height: 52,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      height: 46,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
@@ -121,14 +122,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           children: [
             Icon(
               isSelected ? activeIcon : icon,
-              size: 24,
+              size: 21,
               color: isSelected ? activeColor : inactiveColor,
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 9.5,
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                 color: isSelected ? activeColor : inactiveColor,
               ),
