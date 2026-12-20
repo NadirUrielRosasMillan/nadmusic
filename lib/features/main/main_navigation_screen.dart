@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -40,53 +39,43 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(26),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 35, sigmaY: 35),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1A1A22).withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.25),
-                      width: 1.0,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.25),
-                        blurRadius: 20,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF16161C).withValues(alpha: 0.70),
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    width: 0.8,
                   ),
-                  child: SafeArea(
-                    top: false,
-                    minimum: const EdgeInsets.only(bottom: 2),
-                    child: Container(
-                      height: 46,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _buildNavItem(
-                            index: 0,
-                            icon: CupertinoIcons.play_circle,
-                            activeIcon: CupertinoIcons.play_circle_fill,
-                            label: 'Escuchar',
-                          ),
-                          _buildNavItem(
-                            index: 1,
-                            icon: CupertinoIcons.music_albums,
-                            activeIcon: CupertinoIcons.music_albums_fill,
-                            label: 'Biblioteca',
-                          ),
-                          _buildNavItem(
-                            index: 2,
-                            icon: CupertinoIcons.search,
-                            activeIcon: CupertinoIcons.search,
-                            label: 'Buscar',
-                          ),
-                        ],
-                      ),
+                ),
+                child: SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.only(bottom: 2),
+                  child: Container(
+                    height: 46,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _buildNavItem(
+                          index: 0,
+                          icon: CupertinoIcons.play_circle,
+                          activeIcon: CupertinoIcons.play_circle_fill,
+                          label: 'Escuchar',
+                        ),
+                        _buildNavItem(
+                          index: 1,
+                          icon: CupertinoIcons.music_albums,
+                          activeIcon: CupertinoIcons.music_albums_fill,
+                          label: 'Biblioteca',
+                        ),
+                        _buildNavItem(
+                          index: 2,
+                          icon: CupertinoIcons.search,
+                          activeIcon: CupertinoIcons.search,
+                          label: 'Buscar',
+                        ),
+                      ],
                     ),
                   ),
                 ),

@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:palette_generator/palette_generator.dart';
 
 import '../../core/api.dart';
+import '../../core/favorites_service.dart';
 import '../../core/lyrics_service.dart';
 import '../../core/metadata_store.dart';
 import '../../models/track.dart';
@@ -22,6 +23,8 @@ class _PlayerSheetState extends State<PlayerSheet> {
   int? _lastTrackId;
   LyricsResult? _lyrics;
   bool _loadingLyrics = false;
+  bool _showQueue = false;
+  bool _autoPlayInfinite = true;
 
   final ScrollController _lyricsScrollController = ScrollController();
   final Map<int, GlobalKey> _lineKeys = {};
@@ -166,92 +169,103 @@ class _PlayerSheetState extends State<PlayerSheet> {
             _palette?.darkMutedColor?.color ??
             const Color(0xFF0F172A);
 
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(28),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 600),
-            curve: Curves.easeInOut,
-            child: Stack(
-              children: [
-                // Base Dark Background
-                Positioned.fill(
-                  child: Container(color: const Color(0xFF0A0A0E)),
-                ),
+        return Material(
+          color: Colors.transparent,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 600),
+              curve: Curves.easeInOut,
+              child: Stack(
+                children: [
+                  // Base Dark Background
+                  Positioned.fill(
+                    child: Container(color: const Color(0xFF0B0B0E)),
+                  ),
 
-                // Mesh Radial Blob 1 (Top Left Primary Aura)
-                Positioned.fill(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 600),
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const Alignment(-0.85, -0.85),
-                        radius: 1.45,
-                        colors: [
-                          primaryColor.withValues(alpha: 0.65),
-                          Colors.transparent,
-                        ],
+                  // Mesh Radial Blob 1 (Top Left)
+                  Positioned.fill(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 600),
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(-0.85, -0.85),
+                          radius: 1.45,
+                          colors: [
+                            primaryColor.withValues(alpha: 0.65),
+                            Colors.transparent,
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
 
-                // Mesh Radial Blob 2 (Top Right Secondary Accent)
-                Positioned.fill(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 600),
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const Alignment(0.9, -0.75),
-                        radius: 1.4,
-                        colors: [
-                          secondaryColor.withValues(alpha: 0.55),
-                          Colors.transparent,
-                        ],
+                  // Mesh Radial Blob 2 (Top Right)
+                  Positioned.fill(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 600),
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(0.9, -0.75),
+                          radius: 1.4,
+                          colors: [
+                            secondaryColor.withValues(alpha: 0.55),
+                            Colors.transparent,
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
 
-                // Mesh Radial Blob 3 (Bottom Left Muted Tone)
-                Positioned.fill(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 600),
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const Alignment(-0.7, 0.9),
-                        radius: 1.35,
-                        colors: [
-                          darkColor.withValues(alpha: 0.60),
-                          Colors.transparent,
-                        ],
+                  // Mesh Radial Blob 3 (Bottom Left)
+                  Positioned.fill(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 600),
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(-0.7, 0.9),
+                          radius: 1.35,
+                          colors: [
+                            darkColor.withValues(alpha: 0.60),
+                            Colors.transparent,
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
 
-                // Dark Vignette Overlay for Crisp Text & Cover Legibility
-                Positioned.fill(
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black12,
-                          Colors.black54,
-                        ],
+                  // Dark Vignette Overlay
+                  Positioned.fill(
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black12,
+                            Colors.black54,
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
 
-                // Player Content
-                SafeArea(
-                  top: false,
-                  child: OrientationBuilder(
-                    builder: (context, orientation) {
-                      if (orientation == Orientation.landscape) {
-                        return _buildLandscapeLayout(
+                  // Player Content
+                  SafeArea(
+                    top: false,
+                    child: OrientationBuilder(
+                      builder: (context, orientation) {
+                        if (orientation == Orientation.landscape) {
+                          return _buildLandscapeLayout(
+                            context,
+                            track,
+                            position,
+                            duration,
+                            maxMs,
+                            valueMs,
+                          );
+                        }
+                        return _buildPortraitLayout(
                           context,
                           track,
                           position,
@@ -259,19 +273,11 @@ class _PlayerSheetState extends State<PlayerSheet> {
                           maxMs,
                           valueMs,
                         );
-                      }
-                      return _buildPortraitLayout(
-                        context,
-                        track,
-                        position,
-                        duration,
-                        maxMs,
-                        valueMs,
-                      );
-                    },
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -304,7 +310,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
           ),
           const SizedBox(height: 12),
 
-          // Header: Small Artwork + Title & Artist + Queue + Menu
+          // Header: Small Artwork + Title & Artist + Favorite Star + Menu
           Row(
             children: [
               TrackCoverImage(
@@ -342,18 +348,19 @@ class _PlayerSheetState extends State<PlayerSheet> {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Cola de reproducción',
-                icon: const Icon(Icons.format_list_bulleted_rounded, color: Colors.white70),
-                onPressed: () {
-                  showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    useSafeArea: true,
-                    builder: (_) => SizedBox(
-                      height: MediaQuery.of(context).size.height * 0.75,
-                      child: const _QueueSheet(),
+              // Favorite Star Button (Apple Music Style - Solid White)
+              AnimatedBuilder(
+                animation: favoritesService,
+                builder: (context, _) {
+                  final isFav = favoritesService.isFavorite(track.id);
+                  return IconButton(
+                    tooltip: isFav ? 'Quitar de Favoritos' : 'Añadir a Favoritos',
+                    icon: Icon(
+                      isFav ? Icons.star_rounded : Icons.star_border_rounded,
+                      color: isFav ? Colors.white : Colors.white70,
+                      size: 24,
                     ),
+                    onPressed: () => favoritesService.toggleFavorite(track.id),
                   );
                 },
               ),
@@ -370,12 +377,14 @@ class _PlayerSheetState extends State<PlayerSheet> {
           ),
           const SizedBox(height: 16),
 
-          // Center Stage: Live Synced Lyrics (Apple Music style)
+          // Center Stage: Swappable between Synced Lyrics and Playing Next List
           Expanded(
-            child: _buildLyricsCenterStage(track, position),
+            child: _showQueue
+                ? _buildPlayingNextCenterStage(context, track)
+                : _buildLyricsCenterStage(track, position),
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
           // Progress / Seek Bar
           Column(
@@ -414,7 +423,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
 
           // Playback Controls Row
           Row(
@@ -441,6 +450,56 @@ class _PlayerSheetState extends State<PlayerSheet> {
                 onPressed: playerController.hasNext ? playerController.next : null,
               ),
             ],
+          ),
+
+          // Bottom Action Toolbar: Lyrics (💬), Sync (🔄), and Queue (≡) Toggle Buttons
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: 'Ver Letra',
+                  icon: Icon(
+                    Icons.chat_bubble_outline_rounded,
+                    color: !_showQueue ? Colors.white : Colors.white38,
+                    size: 22,
+                  ),
+                  onPressed: () {
+                    setState(() => _showQueue = false);
+                  },
+                ),
+                if (!_showQueue && _userScrolled && _findActiveLineIndex(_lyrics?.lines ?? [], position) >= 0) ...[
+                  const SizedBox(width: 24),
+                  IconButton(
+                    tooltip: 'Volver a letra en vivo',
+                    icon: const Icon(
+                      Icons.sync_rounded,
+                      color: Color(0xFFFA233B),
+                      size: 22,
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _userScrolled = false;
+                        _lastActiveIndex = -1;
+                      });
+                    },
+                  ),
+                ],
+                const SizedBox(width: 24),
+                IconButton(
+                  tooltip: 'A continuación',
+                  icon: Icon(
+                    Icons.format_list_bulleted_rounded,
+                    color: _showQueue ? Colors.white : Colors.white38,
+                    size: 24,
+                  ),
+                  onPressed: () {
+                    setState(() => _showQueue = true);
+                  },
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -475,14 +534,28 @@ class _PlayerSheetState extends State<PlayerSheet> {
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              const SizedBox(width: 48),
+              AnimatedBuilder(
+                animation: favoritesService,
+                builder: (context, _) {
+                  final isFav = favoritesService.isFavorite(track.id);
+                  return IconButton(
+                    tooltip: isFav ? 'Quitar de Favoritos' : 'Añadir a Favoritos',
+                    icon: Icon(
+                      isFav ? Icons.star_rounded : Icons.star_border_rounded,
+                      color: isFav ? Colors.white : Colors.white70,
+                      size: 24,
+                    ),
+                    onPressed: () => favoritesService.toggleFavorite(track.id),
+                  );
+                },
+              ),
             ],
           ),
           Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Left Pane: Cover, Metadata & Controls (Self-adapting without scroll)
+                // Left Pane: Cover, Metadata & Controls
                 Expanded(
                   flex: 42,
                   child: Column(
@@ -541,24 +614,6 @@ class _PlayerSheetState extends State<PlayerSheet> {
                               ],
                             ),
                           ),
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
-                            tooltip: 'Cola de reproducción',
-                            icon: const Icon(Icons.format_list_bulleted_rounded, color: Colors.white70, size: 20),
-                            onPressed: () {
-                              showModalBottomSheet<void>(
-                                context: context,
-                                isScrollControlled: true,
-                                useSafeArea: true,
-                                builder: (_) => SizedBox(
-                                  height: MediaQuery.of(context).size.height * 0.75,
-                                  child: const _QueueSheet(),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(width: 8),
                           IconButton(
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(),
@@ -675,16 +730,273 @@ class _PlayerSheetState extends State<PlayerSheet> {
 
                 const SizedBox(width: 20),
 
-                // Right Pane: Live Synced Lyrics Stage
+                // Right Pane: Swappable Stage + Bottom Right Action Capsule Buttons (Apple Music iPad Style)
                 Expanded(
                   flex: 58,
-                  child: _buildLyricsCenterStage(track, position),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: _showQueue
+                            ? _buildPlayingNextCenterStage(context, track)
+                            : _buildLyricsCenterStage(track, position),
+                      ),
+                      // Bottom-Right Action Icons (Clean bare icons without black box)
+                      Positioned(
+                        bottom: 4,
+                        right: 4,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!_showQueue && _userScrolled && _findActiveLineIndex(_lyrics?.lines ?? [], position) >= 0)
+                              IconButton(
+                                constraints: const BoxConstraints(),
+                                padding: const EdgeInsets.all(4),
+                                tooltip: 'Volver a letra en vivo',
+                                icon: const Icon(
+                                  Icons.sync_rounded,
+                                  color: Color(0xFFFA233B),
+                                  size: 20,
+                                ),
+                                onPressed: () {
+                                  setState(() {
+                                    _userScrolled = false;
+                                    _lastActiveIndex = -1;
+                                  });
+                                },
+                              ),
+                            if (!_showQueue && _userScrolled && _findActiveLineIndex(_lyrics?.lines ?? [], position) >= 0)
+                              const SizedBox(width: 8),
+                            IconButton(
+                              constraints: const BoxConstraints(),
+                              padding: const EdgeInsets.all(4),
+                              tooltip: 'Ver Letra',
+                              icon: Icon(
+                                Icons.chat_bubble_outline_rounded,
+                                color: !_showQueue ? Colors.white : Colors.white38,
+                                size: 20,
+                              ),
+                              onPressed: () {
+                                setState(() => _showQueue = false);
+                              },
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              constraints: const BoxConstraints(),
+                              padding: const EdgeInsets.all(4),
+                              tooltip: 'A continuación',
+                              icon: Icon(
+                                Icons.format_list_bulleted_rounded,
+                                color: _showQueue ? Colors.white : Colors.white38,
+                                size: 22,
+                              ),
+                              onPressed: () {
+                                setState(() => _showQueue = true);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPlayingNextCenterStage(BuildContext context, Track track) {
+    final queue = playerController.queue;
+    final currentIndex = playerController.currentIndex;
+    final upcomingTracks = queue.length > currentIndex + 1
+        ? queue.sublist(currentIndex + 1)
+        : <Track>[];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Playing Next Section Header & Controls Row (Apple Music Style)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'A continuación',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  '${upcomingTracks.length} canciones siguientes',
+                  style: const TextStyle(
+                    color: Colors.white60,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+
+            // Controls Row on Section Header: Shuffle, Repeat, Infinite
+            Row(
+              children: [
+                IconButton(
+                  iconSize: 20,
+                  icon: Icon(
+                    Icons.shuffle,
+                    color: playerController.isShuffle
+                        ? const Color(0xFFFA233B)
+                        : Colors.white54,
+                  ),
+                  onPressed: playerController.toggleShuffle,
+                ),
+                IconButton(
+                  iconSize: 20,
+                  icon: Icon(
+                    playerController.repeatMode == PlayerRepeatMode.one
+                        ? Icons.repeat_one
+                        : Icons.repeat,
+                    color: playerController.repeatMode != PlayerRepeatMode.off
+                        ? const Color(0xFFFA233B)
+                        : Colors.white54,
+                  ),
+                  onPressed: playerController.toggleRepeat,
+                ),
+                const SizedBox(width: 4),
+                // Infinite Autoplay Capsule Button
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () {
+                    setState(() {
+                      _autoPlayInfinite = !_autoPlayInfinite;
+                    });
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _autoPlayInfinite
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.all_inclusive_rounded,
+                      size: 18,
+                      color: _autoPlayInfinite ? Colors.black : Colors.white70,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Upcoming Track List
+        Expanded(
+          child: upcomingTracks.isEmpty
+              ? const Center(
+                  child: Text(
+                    'No hay canciones siguientes en la cola',
+                    style: TextStyle(color: Colors.white54, fontSize: 14),
+                  ),
+                )
+              : ReorderableListView.builder(
+                  itemCount: upcomingTracks.length,
+                  onReorder: (oldIdx, newIdx) {
+                    final actualOldIndex = currentIndex + 1 + oldIdx;
+                    final actualNewIndex = currentIndex + 1 + newIdx;
+                    playerController.reorderQueue(actualOldIndex, actualNewIndex);
+                  },
+                  itemBuilder: (context, index) {
+                    final t = upcomingTracks[index];
+                    final actualQueueIndex = currentIndex + 1 + index;
+
+                    return Dismissible(
+                      key: ValueKey('playing_next_${t.id}_$actualQueueIndex'),
+                      direction: DismissDirection.horizontal,
+                      background: Container(
+                        color: const Color(0xFF34C759),
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.queue_music, color: Colors.white),
+                            SizedBox(width: 8),
+                            Text(
+                              'Añadir a la cola',
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                      secondaryBackground: Container(
+                        color: const Color(0xFFFA233B),
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text(
+                              'Eliminar',
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                            ),
+                            SizedBox(width: 8),
+                            Icon(Icons.delete_outline, color: Colors.white),
+                          ],
+                        ),
+                      ),
+                      confirmDismiss: (direction) async {
+                        if (direction == DismissDirection.startToEnd) {
+                          playerController.addToQueue(t);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('"${t.title}" añadida a la cola'),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                          return false;
+                        } else {
+                          playerController.removeFromQueue(actualQueueIndex);
+                          return true;
+                        }
+                      },
+                      child: ListTile(
+                        key: ValueKey('list_tile_${t.id}_$actualQueueIndex'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: TrackCoverImage(
+                          coverUrl: defaultMusicApi.coverUrlForTrackObject(t),
+                          width: 44,
+                          height: 44,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        title: Text(
+                          t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          t.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white60, fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.drag_handle_rounded, color: Colors.white38),
+                        onTap: () {
+                          playerController.playTrack(t);
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 
@@ -740,465 +1052,70 @@ class _PlayerSheetState extends State<PlayerSheet> {
 
     return Stack(
       children: [
-        NotificationListener<UserScrollNotification>(
-          onNotification: (notification) {
-            if (notification.direction != ScrollDirection.idle && !_userScrolled) {
-              setState(() => _userScrolled = true);
-            }
-            return false;
-          },
-          child: ListView.builder(
-            controller: _lyricsScrollController,
-            padding: const EdgeInsets.symmetric(vertical: 20),
-            itemCount: lines.length,
-            itemBuilder: (context, index) {
-              final line = lines[index];
-              final isActive = index == activeIndex;
-              final key = _lineKeys.putIfAbsent(index, () => GlobalKey());
-
-              return Material(
-                key: key,
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () {
-                    playerController.seek(line.timestamp);
-                    setState(() => _userScrolled = false);
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                    child: AnimatedDefaultTextStyle(
-                      duration: const Duration(milliseconds: 250),
-                      style: TextStyle(
-                        fontSize: isActive ? 28 : 20,
-                        fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
-                        color: isActive ? Colors.white : Colors.white38,
-                        letterSpacing: -0.5,
-                      ),
-                      child: Text(
-                        line.text,
-                        textAlign: TextAlign.left,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        if (_userScrolled && activeIndex >= 0)
-          Positioned(
-            bottom: 12,
-            right: 12,
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () {
-                  setState(() {
-                    _userScrolled = false;
-                    _lastActiveIndex = -1;
-                  });
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFA233B),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.4),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.sync_rounded, size: 16, color: Colors.white),
-                      SizedBox(width: 6),
-                      Text(
-                        'Volver a letra en vivo',
-                        style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _LyricsSheet extends StatefulWidget {
-  const _LyricsSheet({required this.accentColor});
-
-  final Color accentColor;
-
-  @override
-  State<_LyricsSheet> createState() => _LyricsSheetState();
-}
-
-class _LyricsSheetState extends State<_LyricsSheet> {
-  LyricsResult? _lyrics;
-  bool _loading = true;
-
-  final ScrollController _scrollController = ScrollController();
-  final Map<int, GlobalKey> _lineKeys = {};
-  int _lastActiveIndex = -1;
-  bool _userScrolled = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadLyrics();
-  }
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadLyrics() async {
-    final track = playerController.currentTrack;
-    if (track == null) return;
-
-    setState(() {
-      _loading = true;
-      _userScrolled = false;
-      _lastActiveIndex = -1;
-      _lineKeys.clear();
-    });
-
-    try {
-      final res = await lyricsService.getLyricsForTrack(track);
-      if (mounted) {
-        setState(() {
-          _lyrics = res;
-          _loading = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-        });
-      }
-    }
-  }
-
-  int _findActiveLineIndex(List<LrcLine> lines, Duration position) {
-    if (lines.isEmpty) return -1;
-    final adjusted = position + const Duration(milliseconds: 250);
-    int active = -1;
-    for (int i = 0; i < lines.length; i++) {
-      if (lines[i].timestamp <= adjusted) {
-        active = i;
-      } else {
-        break;
-      }
-    }
-    return active;
-  }
-
-  void _scheduleAutoScroll(int activeIndex) {
-    if (_userScrolled || activeIndex < 0) return;
-    if (activeIndex == _lastActiveIndex) return;
-    _lastActiveIndex = activeIndex;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _userScrolled) return;
-      final key = _lineKeys[activeIndex];
-      final ctx = key?.currentContext;
-      if (ctx != null) {
-        Scrollable.ensureVisible(
-          ctx,
-          duration: const Duration(milliseconds: 350),
-          curve: Curves.easeOutCubic,
-          alignment: 0.35,
-        );
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final accent = widget.accentColor;
-
-    return AnimatedBuilder(
-      animation: playerController,
-      builder: (context, _) {
-        final track = playerController.currentTrack;
-
-        return Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
+        // Top and Bottom Blurred Fade Mask (Apple Music iPad Style)
+        ShaderMask(
+          shaderCallback: (rect) {
+            return const LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: isDark
-                  ? [
-                      accent.withValues(alpha: 0.45),
-                      const Color(0xFF141416),
-                    ]
-                  : [
-                      accent.withValues(alpha: 0.16),
-                      Colors.white,
-                    ],
-            ),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 4),
-                child: Container(
-                  width: 36,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(2.5),
-                  ),
-                ),
-              ),
-              AppBar(
-                title: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      track?.title ?? 'Letra',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    if (track != null)
-                      Text(
-                        track.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+              colors: [
+                Colors.transparent,
+                Colors.black,
+                Colors.black,
+                Colors.transparent,
+              ],
+              stops: [0.0, 0.12, 0.88, 1.0],
+            ).createShader(rect);
+          },
+          blendMode: BlendMode.dstIn,
+          child: NotificationListener<UserScrollNotification>(
+            onNotification: (notification) {
+              if (notification.direction != ScrollDirection.idle && !_userScrolled) {
+                setState(() => _userScrolled = true);
+              }
+              return false;
+            },
+            child: ListView.builder(
+              controller: _lyricsScrollController,
+              padding: const EdgeInsets.symmetric(vertical: 36),
+              itemCount: lines.length,
+              itemBuilder: (context, index) {
+                final line = lines[index];
+                final isActive = index == activeIndex;
+                final key = _lineKeys.putIfAbsent(index, () => GlobalKey());
+
+                return Material(
+                  key: key,
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      playerController.seek(line.timestamp);
+                      setState(() => _userScrolled = false);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                      child: AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 250),
+                        style: TextStyle(
+                          fontSize: isActive ? 28 : 20,
+                          fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
+                          color: isActive ? Colors.white : Colors.white38,
+                          letterSpacing: -0.5,
+                        ),
+                        child: Text(
+                          line.text,
+                          textAlign: TextAlign.left,
                         ),
                       ),
-                  ],
-                ),
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                automaticallyImplyLeading: false,
-                actions: [
-                  IconButton(
-                    tooltip: 'Cerrar',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(context).pop(),
+                    ),
                   ),
-                ],
-              ),
-              Expanded(
-                child: track == null
-                    ? const Center(child: Text('No hay pista reproduciéndose'))
-                    : _buildLyricsBody(theme, isDark, accent, track),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildLyricsBody(
-    ThemeData theme,
-    bool isDark,
-    Color accent,
-    Track track,
-  ) {
-    if (_loading) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 14),
-            Text('Buscando letra...'),
-          ],
-        ),
-      );
-    }
-
-    final lyrics = _lyrics;
-    if (lyrics == null || !lyrics.hasAnyLyrics) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.lyrics_outlined, size: 52, color: Colors.grey),
-              const SizedBox(height: 16),
-              Text(
-                'No se encontró letra automática para "${track.title}"',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final lines = lyrics.lines;
-    final activeIndex = _findActiveLineIndex(lines, playerController.position);
-    _scheduleAutoScroll(activeIndex);
-
-    return ListView.builder(
-      controller: _scrollController,
-      padding: const EdgeInsets.all(20),
-      itemCount: lines.length,
-      itemBuilder: (context, index) {
-        final line = lines[index];
-        final isActive = index == activeIndex;
-        final key = _lineKeys.putIfAbsent(index, () => GlobalKey());
-
-        return Container(
-          key: key,
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Text(
-            line.text,
-            style: TextStyle(
-              fontSize: isActive ? 26 : 18,
-              fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
-              color: isActive ? Colors.white : Colors.white38,
+                );
+              },
             ),
           ),
-        );
-      },
-    );
-  }
-}
-
-class _QueueSheet extends StatelessWidget {
-  const _QueueSheet();
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: playerController,
-      builder: (context, _) {
-        final queue = playerController.queue;
-        final currentIndex = playerController.currentIndex;
-        final theme = Theme.of(context);
-
-        return Scaffold(
-          appBar: AppBar(
-            title: Text('A continuación (${queue.length})'),
-            automaticallyImplyLeading: false,
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
-          ),
-          body: ReorderableListView.builder(
-            itemCount: queue.length,
-            onReorder: (oldIndex, newIndex) {
-              playerController.reorderQueue(oldIndex, newIndex);
-            },
-            itemBuilder: (context, index) {
-              final track = queue[index];
-              final isPlayingTrack = index == currentIndex;
-
-              return Dismissible(
-                key: ValueKey('queue_item_${track.id}_$index'),
-                direction: DismissDirection.horizontal,
-                background: Container(
-                  color: const Color(0xFF34C759),
-                  alignment: Alignment.centerLeft,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.queue_music, color: Colors.white),
-                      SizedBox(width: 8),
-                      Text(
-                        'Añadir a la cola',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
-                secondaryBackground: Container(
-                  color: const Color(0xFFFA233B),
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Text(
-                        'Eliminar de la cola',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                      ),
-                      SizedBox(width: 8),
-                      Icon(Icons.delete_outline, color: Colors.white),
-                    ],
-                  ),
-                ),
-                confirmDismiss: (direction) async {
-                  if (direction == DismissDirection.startToEnd) {
-                    playerController.addToQueue(track);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('"${track.title}" añadida a la cola'),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                    return false;
-                  } else {
-                    playerController.removeFromQueue(index);
-                    return true;
-                  }
-                },
-                child: ListTile(
-                  key: ValueKey(track.id),
-                  leading: TrackCoverImage(
-                    coverUrl: defaultMusicApi.coverUrlForTrackObject(track),
-                    width: 40,
-                    height: 40,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  title: Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: isPlayingTrack
-                        ? TextStyle(
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.bold,
-                          )
-                        : null,
-                  ),
-                  subtitle: Text(
-                    track.subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: Text(track.durationLabel),
-                  onTap: () {
-                    playerController.playTrack(track);
-                  },
-                ),
-              );
-            },
-          ),
-        );
-      },
+        ),
+      ],
     );
   }
 }

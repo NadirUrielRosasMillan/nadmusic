@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/config.dart';
 import '../../core/download_service.dart';
+import '../../core/favorites_service.dart';
 import '../../core/metadata_store.dart';
 import '../../models/track.dart';
 import '../common/track_cover_image.dart';
@@ -255,6 +256,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             isScrollControlled: true,
                             useSafeArea: true,
                             builder: (_) => _ArtistsSheet(tracks: tracks),
+                          );
+                        },
+                      ),
+                      AnimatedBuilder(
+                        animation: favoritesService,
+                        builder: (context, _) {
+                          final favIds = favoritesService.favoriteTrackIds;
+                          final favTracks = tracks.where((t) => favIds.contains(t.id)).toList();
+                          return _LibraryCategoryTile(
+                            icon: Icons.star_rounded,
+                            title: 'Favoritas',
+                            count: '${favTracks.length}',
+                            onTap: () {
+                              showModalBottomSheet<void>(
+                                context: context,
+                                isScrollControlled: true,
+                                useSafeArea: true,
+                                builder: (_) => _FavoritesSheet(tracks: favTracks),
+                              );
+                            },
                           );
                         },
                       ),
@@ -1141,6 +1162,132 @@ class _DownloadedTracksSheetState extends State<_DownloadedTracksSheet> {
                     );
                   },
                 ),
+    );
+  }
+}
+
+class _FavoritesSheet extends StatelessWidget {
+  const _FavoritesSheet({required this.tracks});
+
+  final List<Track> tracks;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Favoritas (${tracks.length})'),
+        automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+      body: tracks.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.star_border_rounded, size: 56, color: Colors.grey),
+                    const SizedBox(height: 12),
+                    Text(
+                      'No tienes canciones favoritas guardadas.',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Toca la estrella (☆) en el reproductor para agregar canciones a tus favoritas.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () {
+                            playerController.playQueue(tracks);
+                            Navigator.of(context).pop();
+                          },
+                          icon: const Icon(Icons.play_arrow),
+                          label: const Text(
+                            'Reproducir',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () {
+                            playerController.playQueue(tracks, initialIndex: 0);
+                            if (!playerController.isShuffle) {
+                              playerController.toggleShuffle();
+                            }
+                            Navigator.of(context).pop();
+                          },
+                          icon: const Icon(Icons.shuffle),
+                          label: const Text(
+                            'Aleatorio',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: tracks.length,
+                    itemBuilder: (context, index) {
+                      final track = tracks[index];
+                      return ListTile(
+                        leading: TrackCoverImage(
+                          coverUrl: defaultMusicApi.coverUrlForTrackObject(track),
+                          width: 44,
+                          height: 44,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        trailing: Text(track.durationLabel),
+                        onTap: () {
+                          playerController.playTrack(track, queue: tracks, initialIndex: index);
+                          Navigator.of(context).pop();
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

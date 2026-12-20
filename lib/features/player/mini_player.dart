@@ -7,8 +7,48 @@ import '../common/track_cover_image.dart';
 import 'player_controller.dart';
 import 'player_sheet.dart';
 
-class MiniPlayer extends StatelessWidget {
+class MiniPlayer extends StatefulWidget {
   const MiniPlayer({super.key});
+
+  @override
+  State<MiniPlayer> createState() => _MiniPlayerState();
+}
+
+class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateMixin {
+  late final AnimationController _scaleController;
+  late final Animation<double> _scaleAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _scaleController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 120),
+      reverseDuration: const Duration(milliseconds: 200),
+    );
+    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.96).animate(
+      CurvedAnimation(parent: _scaleController, curve: Curves.easeOutCubic),
+    );
+  }
+
+  @override
+  void dispose() {
+    _scaleController.dispose();
+    super.dispose();
+  }
+
+  void _onTapDown(_) {
+    _scaleController.forward();
+  }
+
+  void _onTapUp(_) {
+    _scaleController.reverse();
+    _openPlayerSheet(context);
+  }
+
+  void _onTapCancel() {
+    _scaleController.reverse();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,42 +71,45 @@ class MiniPlayer extends StatelessWidget {
 
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 35, sigmaY: 35),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1A1A22).withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.25),
-                    width: 1.0,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.25),
-                      blurRadius: 20,
-                      offset: const Offset(0, 6),
+          child: ScaleTransition(
+            scale: _scaleAnimation,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 25, sigmaY: 25),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF14141A).withValues(alpha: 0.60),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.22),
+                      width: 0.8,
                     ),
-                  ],
-                ),
-                child: Material(
-                  color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(20),
-                  clipBehavior: Clip.antiAlias,
-                  child: GestureDetector(
-                    onHorizontalDragEnd: (details) {
-                      if (details.primaryVelocity != null) {
-                        if (details.primaryVelocity! < -200) {
-                          if (playerController.hasNext) playerController.next();
-                        } else if (details.primaryVelocity! > 200) {
-                          if (playerController.hasPrevious) playerController.previous();
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFFBFBFB).withValues(alpha: 0.15),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(22),
+                    clipBehavior: Clip.antiAlias,
+                    child: GestureDetector(
+                      onTapDown: _onTapDown,
+                      onTapUp: _onTapUp,
+                      onTapCancel: _onTapCancel,
+                      onHorizontalDragEnd: (details) {
+                        if (details.primaryVelocity != null) {
+                          if (details.primaryVelocity! < -200) {
+                            if (playerController.hasNext) playerController.next();
+                          } else if (details.primaryVelocity! > 200) {
+                            if (playerController.hasPrevious) playerController.previous();
+                          }
                         }
-                      }
-                    },
-                    child: InkWell(
-                      onTap: () => _openPlayerSheet(context),
+                      },
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -75,8 +118,8 @@ class MiniPlayer extends StatelessWidget {
                             child: LinearProgressIndicator(
                               value: progress,
                               backgroundColor: Colors.transparent,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                theme.colorScheme.primary,
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                Color(0xFFFA233B),
                               ),
                             ),
                           ),
@@ -99,44 +142,53 @@ class MiniPlayer extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 14),
                                 Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        track.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 15,
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 250),
+                                    child: Column(
+                                      key: ValueKey('track_meta_${track.id}'),
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          track.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 15,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        error ?? track.artist,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall?.copyWith(
-                                          color: error != null
-                                              ? theme.colorScheme.error
-                                              : theme.colorScheme.onSurfaceVariant,
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          error ?? track.artist,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: error != null
+                                                ? theme.colorScheme.error
+                                                : Colors.white70,
+                                            fontSize: 13,
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                                 if (playerController.loading)
                                   const SizedBox(
                                     width: 24,
                                     height: 24,
-                                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                      color: Colors.white70,
+                                    ),
                                   )
                                 else if (error != null)
                                   IconButton(
                                     tooltip: 'Reintentar',
                                     onPressed: playerController.retryCurrent,
-                                    icon: const Icon(Icons.refresh),
+                                    icon: const Icon(Icons.refresh, color: Colors.white70),
                                   )
                                 else ...[
                                   IconButton(
@@ -149,6 +201,7 @@ class MiniPlayer extends StatelessWidget {
                                           ? Icons.pause_rounded
                                           : Icons.play_arrow_rounded,
                                       size: 32,
+                                      color: Colors.white,
                                     ),
                                   ),
                                   IconButton(
@@ -159,6 +212,7 @@ class MiniPlayer extends StatelessWidget {
                                     icon: const Icon(
                                       Icons.skip_next_rounded,
                                       size: 28,
+                                      color: Colors.white,
                                     ),
                                   ),
                                 ],

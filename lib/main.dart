@@ -4,6 +4,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 
 import 'app.dart';
 import 'core/download_service.dart';
+import 'core/favorites_service.dart';
 import 'core/metadata_store.dart';
 import 'core/recent_service.dart';
 
@@ -13,6 +14,7 @@ Future<void> main() async {
   await trackMetadataStore.init();
   await downloadService.init();
   await recentTracksService.init();
+  await favoritesService.init();
 
   try {
     final session = await AudioSession.instance;
