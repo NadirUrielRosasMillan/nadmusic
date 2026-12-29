@@ -311,23 +311,17 @@ class _SearchScreenState extends State<SearchScreen> {
 
     if (result == null || result.isEmpty) return;
 
-    if (result.contains('list=') || result.contains('playlist')) {
+    if (result.startsWith('http://') || result.startsWith('https://') || result.contains('list=') || result.contains('playlist')) {
       try {
-        final job = await _api.importPlaylistFromYoutube(result, title: 'Álbum / Playlist de YouTube');
+        final job = await _api.importPlaylistFromYoutube(result, title: 'Importando enlace...');
         setState(() => _jobs[result] = job);
         _ensurePolling();
-        _showSnack('Importando playlist/álbum completo...');
+        _showSnack('Importando enlace a tu biblioteca...');
       } catch (err) {
         _showSnack('No se pudo importar: $err');
       }
     } else {
       String videoId = result;
-      if (result.contains('v=')) {
-        try {
-          final uri = Uri.parse(result);
-          videoId = uri.queryParameters['v'] ?? result;
-        } catch (_) {}
-      }
       if (videoId.length > 11) {
         videoId = videoId.substring(0, 11);
       }

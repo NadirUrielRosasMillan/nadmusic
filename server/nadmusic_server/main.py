@@ -115,10 +115,10 @@ def list_tracks(
         where.append("(title LIKE ? OR artist LIKE ? OR album LIKE ?)")
         params += [needle, needle, needle]
     if artist:
-        where.append("artist = ? COLLATE NOCASE")
+        where.append("STRIP_ACCENTS(artist) = STRIP_ACCENTS(?)")
         params.append(artist)
     if album:
-        where.append("album = ? COLLATE NOCASE")
+        where.append("STRIP_ACCENTS(album) = STRIP_ACCENTS(?)")
         params.append(album)
 
     clause = f"WHERE {' AND '.join(where)}" if where else ""
@@ -190,10 +190,10 @@ def get_track_cover(track_id: int):
 def list_albums():
     with db.connect() as conn:
         rows = conn.execute(
-            """SELECT album, artist, COUNT(*) AS track_count, MAX(year) AS year,
+            """SELECT MAX(album) AS album, MAX(artist) AS artist, COUNT(*) AS track_count, MAX(year) AS year,
                       MIN(id) AS cover_track_id
-               FROM tracks GROUP BY album COLLATE NOCASE, artist COLLATE NOCASE
-               ORDER BY album COLLATE NOCASE"""
+               FROM tracks GROUP BY STRIP_ACCENTS(album), STRIP_ACCENTS(artist)
+               ORDER BY MAX(album)"""
         ).fetchall()
     return {"items": [dict(r) for r in rows]}
 
@@ -202,9 +202,9 @@ def list_albums():
 def list_artists():
     with db.connect() as conn:
         rows = conn.execute(
-            """SELECT artist, COUNT(*) AS track_count,
-                      COUNT(DISTINCT album COLLATE NOCASE) AS album_count
-               FROM tracks GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE NOCASE"""
+            """SELECT MAX(artist) AS artist, COUNT(*) AS track_count,
+                      COUNT(DISTINCT STRIP_ACCENTS(album)) AS album_count
+               FROM tracks GROUP BY STRIP_ACCENTS(artist) ORDER BY MAX(artist)"""
         ).fetchall()
     return {"items": [dict(r) for r in rows]}
 

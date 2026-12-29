@@ -33,6 +33,26 @@ def _parse_int(value: str | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _clean_artist_name(raw_artist: str | None) -> str:
+    if not raw_artist or not raw_artist.strip():
+        return "Desconocido"
+    artist = raw_artist.strip()
+
+    # 1. Separar colaboradores principales
+    for sep in (",", ";", "/"):
+        if sep in artist:
+            artist = artist.split(sep)[0].strip()
+
+    # 2. Limpiar sufijos ft. / feat.
+    artist = re.sub(r"\s*[({\[]?\s*(?:feat|ft|featuring)\.?:?.*$", "", artist, flags=re.IGNORECASE).strip()
+
+    # 3. Normalizar mayúsculas/minúsculas
+    if artist.isupper() or artist.islower():
+        artist = artist.title()
+
+    return artist or "Desconocido"
+
+
 def read_tags(path: Path) -> dict[str, Any]:
     title = artist = album = None
     track_no = year = duration_ms = None
@@ -59,9 +79,8 @@ def read_tags(path: Path) -> dict[str, Any]:
             return None
 
         title = first("title")
-        artist = first("artist") or first("albumartist")
-        if artist and "," in artist:
-            artist = artist.split(",")[0].strip()
+        raw_artist = first("artist") or first("albumartist")
+        artist = _clean_artist_name(raw_artist)
         album = first("album")
         track_no = _parse_int(first("tracknumber"))
         year = _parse_int((first("date") or "")[:4])

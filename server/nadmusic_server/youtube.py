@@ -328,13 +328,85 @@ class JobManager:
             job.status = "error"
             job.error = str(exc)[:500]
 
+def _fetch_apple_music_tracks(url: str) -> tuple[str, list[tuple[str, str]]]:
+    import json
+    import urllib.request
+    match = re.search(r"/(?:album|song|playlist)/(?:[^/]+/)?(?:id)?(\d+)", url)
+    if not match:
+        match = re.search(r"(\d+)(?:\?|$)", url)
+    if not match:
+        return "", []
+    entity_id = match.group(1)
+    api_url = f"https://itunes.apple.com/lookup?id={entity_id}&entity=song"
+    try:
+        req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        results = data.get("results") or []
+        if not results:
+            return "", []
+        album_name = results[0].get("collectionName") or results[0].get("trackName") or "Álbum Apple Music"
+        tracks = []
+        for r in results:
+            if r.get("wrapperType") == "track" and r.get("trackName"):
+                tracks.append((r.get("artistName", ""), r.get("trackName", "")))
+        return album_name, tracks
+    except Exception as exc:
+        log.warning("No se pudo consultar iTunes API para Apple Music URL %s: %s", url, exc)
+        return "", []
+
+
     def _run_playlist(self, job: ImportJob) -> None:
         try:
             job.status = "downloading"
             job.progress = 0.0
 
-            url = job.video_id if "youtube.com" in job.video_id or "youtu.be" in job.video_id else f"https://www.youtube.com/playlist?list={job.video_id}"
-            opts = _base_opts() | {"extract_flat": True, "skip_download": True}
+            raw_input = job.video_id.strip()
+
+            # 1. Si es enlace de Apple Music, consultar la API oficial de iTunes
+            if "music.apple.com" in raw_input or "itunes.apple.com" in raw_input:
+                album_title, apple_tracks = _fetch_apple_music_tracks(raw_input)
+                if album_title:
+                    job.title = album_title
+                if apple_tracks:
+                    total = len(apple_tracks)
+                    success = 0
+                    opts = _base_opts() | {"extract_flat": "in_playlist", "skip_download": True}
+                    for i, (artist, song_title) in enumerate(apple_tracks):
+                        query = f"{artist} - {song_title}".strip()
+                        downloaded = False
+                        for attempt in range(2):
+                            try:
+                                with YoutubeDL(opts) as ydl:
+                                    search_info = ydl.extract_info(f"ytsearch1:{query}", download=False) or {}
+                                entries = search_info.get("entries") or []
+                                if entries and entries[0] and entries[0].get("id"):
+                                    vid_str = str(entries[0]["id"])
+                                    sub_job = ImportJob(id=uuid.uuid4().hex, video_id=vid_str, title=song_title)
+                                    existing = library.track_ids_for_sources("youtube", [vid_str]).get(vid_str)
+                                    if not existing:
+                                        download_audio(sub_job)
+                                    downloaded = True
+                                    break
+                            except Exception:
+                                time.sleep(0.5)
+                        if downloaded:
+                            success += 1
+                        time.sleep(0.3)
+                        job.progress = min(0.95, (i + 1) / total)
+
+                    job.progress = 1.0
+                    job.status = "done"
+                    log.info("Álbum Apple Music importado: %s (%s de %s canciones)", job.title, success, total)
+                    return
+
+            # 2. Para YouTube, Spotify y otras URLs externas
+            if raw_input.startswith(("http://", "https://")):
+                url = raw_input
+            else:
+                url = f"https://www.youtube.com/playlist?list={raw_input}"
+
+            opts = _base_opts() | {"extract_flat": "in_playlist", "skip_download": True}
             with YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=False) or {}
 
@@ -342,30 +414,55 @@ class JobManager:
             if job.title in (None, "Álbum / Playlist") and info.get("title"):
                 job.title = info.get("title")
 
+            if not entries and info.get("title"):
+                album_title = info.get("title")
+                uploader = info.get("uploader") or info.get("artist") or ""
+                query = f"{album_title} {uploader} album".strip()
+                log.info("Buscando en YouTube para URL externa '%s': %s", raw_input, query)
+                with YoutubeDL(opts) as ydl:
+                    search_info = ydl.extract_info(f"ytsearch20:{query}", download=False) or {}
+                entries = search_info.get("entries") or []
+
             total = len(entries)
             if total == 0:
-                raise RuntimeError("La playlist o álbum no contiene canciones")
+                raise RuntimeError("No se pudieron encontrar canciones para esta URL o lista de reproducción.")
 
             success = 0
             for i, entry in enumerate(entries):
-                vid = entry.get("id")
+                if not entry:
+                    continue
+                vid = entry.get("id") or entry.get("url")
                 vtitle = entry.get("title")
-                if vid and VIDEO_ID_RE.match(str(vid)):
-                    sub_job = ImportJob(id=uuid.uuid4().hex, video_id=vid, title=vtitle)
-                    try:
-                        existing = library.track_ids_for_sources("youtube", [vid]).get(vid)
-                        if not existing:
-                            download_audio(sub_job)
-                        success += 1
-                    except Exception:
-                        log.exception("Error descargando track %s de playlist", vid)
+                if vid:
+                    vid_str = str(vid)
+                    if "/" in vid_str:
+                        match = VIDEO_ID_RE.search(vid_str)
+                        if match:
+                            vid_str = match.group(0)
+                    if VIDEO_ID_RE.match(vid_str):
+                        sub_job = ImportJob(id=uuid.uuid4().hex, video_id=vid_str, title=vtitle)
+                        downloaded = False
+                        for attempt in range(2):
+                            try:
+                                existing = library.track_ids_for_sources("youtube", [vid_str]).get(vid_str)
+                                if not existing:
+                                    download_audio(sub_job)
+                                downloaded = True
+                                break
+                            except Exception:
+                                time.sleep(0.5)
+                        if downloaded:
+                            success += 1
+                        time.sleep(0.3)
                 job.progress = min(0.95, (i + 1) / total)
 
             job.progress = 1.0
             job.status = "done"
-            log.info("Playlist importada: %s (%s canciones)", job.title, success)
+            log.info("Playlist importada: %s (%s de %s canciones)", job.title, success, total)
         except Exception as exc:
             log.exception("Falló la importación de playlist %s", job.video_id)
+            job.status = "error"
+            job.error = str(exc)[:500]
             job.status = "error"
             job.error = str(exc)[:500]
 

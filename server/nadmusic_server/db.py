@@ -2,6 +2,7 @@
 
 import sqlite3
 import threading
+import unicodedata
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -29,10 +30,19 @@ CREATE INDEX IF NOT EXISTS idx_tracks_source ON tracks(source, source_id);
 """
 
 
+def _strip_accents(text: str | None) -> str:
+    if not text:
+        return ""
+    normalized = unicodedata.normalize("NFD", text)
+    without_accents = "".join(c for c in normalized if unicodedata.category(c) != "Mn")
+    return without_accents.lower().strip()
+
+
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
     with _lock:
         conn = sqlite3.connect(DB_PATH)
+        conn.create_function("STRIP_ACCENTS", 1, _strip_accents)
         conn.row_factory = sqlite3.Row
         try:
             yield conn

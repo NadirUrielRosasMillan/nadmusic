@@ -30,6 +30,15 @@ class _PlayerSheetState extends State<PlayerSheet> {
   final Map<int, GlobalKey> _lineKeys = {};
   int _lastActiveIndex = -1;
   bool _userScrolled = false;
+  Orientation? _lastOrientation;
+
+  void _checkOrientation(Orientation current) {
+    if (_lastOrientation != current) {
+      _lastOrientation = current;
+      _lastActiveIndex = -1;
+      _userScrolled = false;
+    }
+  }
 
   @override
   void initState() {
@@ -126,6 +135,16 @@ class _PlayerSheetState extends State<PlayerSheet> {
           duration: const Duration(milliseconds: 350),
           curve: Curves.easeOutCubic,
           alignment: 0.35,
+        );
+      } else if (_lyricsScrollController.hasClients) {
+        final targetOffset = (activeIndex * 48.0).clamp(
+          0.0,
+          _lyricsScrollController.position.maxScrollExtent,
+        );
+        _lyricsScrollController.animateTo(
+          targetOffset,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
         );
       }
     });
@@ -255,6 +274,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
                     top: false,
                     child: OrientationBuilder(
                       builder: (context, orientation) {
+                        _checkOrientation(orientation);
                         if (orientation == Orientation.landscape) {
                           return _buildLandscapeLayout(
                             context,

@@ -1,13 +1,30 @@
-import 'package:flutter/cupertino.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
 import '../../core/config.dart';
+import '../../core/download_service.dart';
 import '../../core/metadata_store.dart';
 import '../../core/recent_service.dart';
 import '../../models/track.dart';
 import '../common/track_cover_image.dart';
+import '../library/library_screen.dart';
 import '../player/player_controller.dart';
+
+class _AlbumItem {
+  const _AlbumItem({
+    required this.albumName,
+    required this.artistName,
+    required this.tracks,
+    required this.firstTrack,
+  });
+
+  final String albumName;
+  final String artistName;
+  final List<Track> tracks;
+  final Track firstTrack;
+}
 
 class ListenNowScreen extends StatefulWidget {
   const ListenNowScreen({super.key, this.api});
@@ -21,44 +38,79 @@ class ListenNowScreen extends StatefulWidget {
 class _ListenNowScreenState extends State<ListenNowScreen> {
   late final MusicApi _api = widget.api ?? MusicApi();
   late Future<List<Track>> _tracksFuture;
+  bool _isOfflineMode = false;
 
   @override
   void initState() {
     super.initState();
     _tracksFuture = _fetchAndResolve();
-    playerController.addListener(_onPlayerChanged);
-  }
-
-  @override
-  void dispose() {
-    playerController.removeListener(_onPlayerChanged);
-    super.dispose();
-  }
-
-  void _onPlayerChanged() {
-    if (mounted) setState(() {});
   }
 
   Future<List<Track>> _fetchAndResolve() async {
-    final tracks = await _api.fetchTracks(limit: 20);
-    if (widget.api == null && tracks.isNotEmpty) {
-      trackMetadataStore.resolveTracksInBackground(tracks);
+    try {
+      final tracks = await _api.fetchTracks();
+      if (widget.api == null && tracks.isNotEmpty) {
+        trackMetadataStore.resolveTracksInBackground(tracks);
+        await downloadService.cacheTracks(tracks);
+      }
+      if (mounted) {
+        setState(() {
+          _isOfflineMode = false;
+        });
+      }
+      return tracks;
+    } catch (e) {
+      final cached = await downloadService.getCachedTracks();
+      if (cached.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _isOfflineMode = true;
+          });
+        }
+        return cached;
+      }
+      rethrow;
     }
-    return tracks;
   }
 
   Future<void> _reload() async {
     setState(() {
       _tracksFuture = _fetchAndResolve();
     });
+    try {
+      await _tracksFuture;
+    } catch (_) {}
+  }
+
+  List<_AlbumItem> _getAlbumsFromTracks(List<Track> tracks) {
+    final Map<String, List<Track>> albumMap = {};
+    for (final t in tracks) {
+      final key = t.album.trim().isNotEmpty ? t.album.trim() : 'Sin álbum';
+      albumMap.putIfAbsent(key, () => []).add(t);
+    }
+    final albums = <_AlbumItem>[];
+    albumMap.forEach((albumName, albumTracks) {
+      if (albumTracks.isNotEmpty) {
+        albums.add(_AlbumItem(
+          albumName: albumName,
+          artistName: albumTracks.first.artist,
+          tracks: albumTracks,
+          firstTrack: albumTracks.first,
+        ));
+      }
+    });
+    albums.sort((a, b) => a.albumName.toLowerCase().compareTo(b.albumName.toLowerCase()));
+    return albums;
   }
 
   Future<void> _openServerDialog() async {
-    await showDialog<bool>(
+    final updated = await showDialog<bool>(
       context: context,
       builder: (_) => _ServerDialog(api: _api),
     );
-    if (mounted) _reload();
+    if (updated == true && mounted) {
+      await _reload();
+    }
   }
 
   @override
@@ -72,7 +124,13 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.asset('assets/images/logo.png', width: 28, height: 28),
+              child: Image.asset(
+                'assets/images/logo.png',
+                width: 32,
+                height: 32,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const Icon(Icons.music_note),
+              ),
             ),
             const SizedBox(width: 10),
             const Text('NadMusic'),
@@ -80,16 +138,15 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Configurar Servidor',
-            icon: const Icon(CupertinoIcons.slider_horizontal_3),
+            tooltip: 'Servidor',
             onPressed: _openServerDialog,
+            icon: const Icon(Icons.dns_outlined),
           ),
           IconButton(
-            tooltip: 'Perfil / Ajustes',
-            icon: const Icon(CupertinoIcons.person_crop_circle, size: 24),
-            onPressed: _openServerDialog,
+            tooltip: 'Recargar',
+            onPressed: _reload,
+            icon: const Icon(Icons.refresh),
           ),
-          const SizedBox(width: 8),
         ],
       ),
       body: FutureBuilder<List<Track>>(
@@ -100,220 +157,262 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
           }
 
           if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.cloud_off, size: 64),
-                    const SizedBox(height: 16),
-                    Text(
-                      'No se pudo conectar con NadMusic',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      snapshot.error.toString(),
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: _reload,
-                      child: const Text('Reintentar'),
-                    ),
-                  ],
-                ),
-              ),
+            return _ErrorView(
+              error: snapshot.error.toString(),
+              onRetry: _reload,
+              onConfigureServer: _openServerDialog,
             );
           }
 
           final rawTracks = snapshot.data ?? const <Track>[];
           if (rawTracks.isEmpty) {
-            return const Center(
-              child: Text('No hay canciones disponibles en tu servidor.'),
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No hay canciones en la biblioteca.\n'
+                  'Usa la pestaña Buscar para importar canciones.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyLarge,
+                ),
+              ),
             );
           }
 
           return AnimatedBuilder(
             animation: trackMetadataStore,
             builder: (context, _) {
-              final tracks =
-                  rawTracks.map(trackMetadataStore.displayTrack).toList();
+              final tracks = rawTracks.map(trackMetadataStore.displayTrack).toList();
+              final albums = _getAlbumsFromTracks(tracks);
+
               return RefreshIndicator(
-            onRefresh: _reload,
-            child: CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.only(top: 8),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Sección: Escuchado recientemente
-                        (() {
-                          final recent = recentTracksService.tracks;
-                          if (recent.isEmpty) {
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
-                              child: Text(
-                                'Aún no has reproducido ninguna canción recientemente.',
-                                style: theme.textTheme.bodyMedium?.copyWith(color: Colors.grey),
-                              ),
-                            );
-                          }
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                onRefresh: _reload,
+                child: CustomScrollView(
+                  slivers: [
+                    if (_isOfflineMode)
+                      SliverToBoxAdapter(
+                        child: Container(
+                          color: theme.colorScheme.errorContainer,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          child: Row(
                             children: [
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 16),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      'Escuchado recientemente',
-                                      style: theme.textTheme.titleMedium?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 20,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                              Icon(
+                                Icons.offline_bolt_rounded,
+                                size: 18,
+                                color: theme.colorScheme.onErrorContainer,
                               ),
-                              const SizedBox(height: 12),
-                              SizedBox(
-                                height: 190,
-                                child: ListView.builder(
-                                  scrollDirection: Axis.horizontal,
-                                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                                  itemCount: recent.length,
-                                  itemBuilder: (context, index) {
-                                    final track = recent[index];
-                                    return Container(
-                                      width: 130,
-                                      margin: const EdgeInsets.only(right: 14),
-                                      child: Material(
-                                        color: Colors.transparent,
-                                        borderRadius: BorderRadius.circular(16),
-                                        child: InkWell(
-                                          borderRadius: BorderRadius.circular(16),
-                                          onTap: () => playerController.playTrack(
-                                            track,
-                                            queue: recent,
-                                            initialIndex: index,
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              TrackCoverImage(
-                                                coverUrl: _api.coverUrlForTrackObject(track),
-                                                width: 130,
-                                                height: 130,
-                                                borderRadius: BorderRadius.circular(16),
-                                                boxShadow: [
-                                                  BoxShadow(
-                                                    color: Colors.black.withValues(alpha: 0.1),
-                                                    blurRadius: 8,
-                                                    offset: const Offset(0, 4),
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 8),
-                                              Text(
-                                                track.title,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w600,
-                                                  fontSize: 14,
-                                                ),
-                                              ),
-                                              Text(
-                                                track.artist,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: theme.textTheme.bodySmall,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Sin conexión — Mostrando contenido guardado',
+                                  style: TextStyle(
+                                    color: theme.colorScheme.onErrorContainer,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
                             ],
-                          );
-                        })(),
-
-                        const SizedBox(height: 24),
-                        // Sección: Canciones Destacadas
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Text(
-                            'Canciones',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 20,
-                            ),
                           ),
                         ),
-                        const SizedBox(height: 8),
-                      ],
+                      ),
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Sección: Escuchado Recientemente
+                          (() {
+                            final recent = recentTracksService.tracks.take(10).toList();
+                            if (recent.isEmpty) return const SizedBox.shrink();
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                                  child: Text(
+                                    'Escuchado recientemente',
+                                    style: theme.textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 20,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(
+                                  height: 190,
+                                  child: ListView.builder(
+                                    scrollDirection: Axis.horizontal,
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    itemCount: recent.length,
+                                    itemBuilder: (context, index) {
+                                      final track = recent[index];
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                                        child: SizedBox(
+                                          width: 130,
+                                          child: Material(
+                                            color: Colors.transparent,
+                                            child: InkWell(
+                                              borderRadius: BorderRadius.circular(16),
+                                              onTap: () => playerController.playTrack(
+                                                track,
+                                                queue: recent,
+                                                initialIndex: index,
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  TrackCoverImage(
+                                                    coverUrl: _api.coverUrlForTrackObject(track),
+                                                    width: 130,
+                                                    height: 130,
+                                                    borderRadius: BorderRadius.circular(16),
+                                                    boxShadow: [
+                                                      BoxShadow(
+                                                        color: Colors.black.withValues(alpha: 0.1),
+                                                        blurRadius: 8,
+                                                        offset: const Offset(0, 4),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  const SizedBox(height: 8),
+                                                  Text(
+                                                    track.title,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontWeight: FontWeight.w600,
+                                                      fontSize: 14,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    track.artist,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: theme.textTheme.bodySmall,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                              ],
+                            );
+                          })(),
+
+                          const SizedBox(height: 16),
+                          // Sección: Álbumes (Tus 19 álbumes en tarjetas grandes)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Álbumes',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 20,
+                                  ),
+                                ),
+                                Text(
+                                  '${albums.length} álbumes',
+                                  style: const TextStyle(
+                                    color: Colors.white60,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                      ),
                     ),
-                  ),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  sliver: SliverList.separated(
-                    itemCount: tracks.length,
-                    separatorBuilder: (_, _) => const Divider(
-                      height: 1,
-                      indent: 64,
+
+                    // Grid de Tarjetas Grandes de Álbumes (1:1 Square Cards)
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: MediaQuery.of(context).orientation == Orientation.landscape ? 4 : 2,
+                          mainAxisSpacing: 18,
+                          crossAxisSpacing: 16,
+                          childAspectRatio: 0.76,
+                        ),
+                        itemCount: albums.length,
+                        itemBuilder: (context, index) {
+                          final album = albums[index];
+                          return Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () {
+                                openAnimatedSheet(
+                                  context,
+                                  AlbumDetailSheet(
+                                    albumName: album.albumName,
+                                    tracks: album.tracks,
+                                  ),
+                                );
+                              },
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  // Carátula Cuadrada Grande 1:1
+                                  Expanded(
+                                    child: TrackCoverImage(
+                                      coverUrl: _api.coverUrlForTrackObject(album.firstTrack),
+                                      width: double.infinity,
+                                      height: double.infinity,
+                                      borderRadius: BorderRadius.circular(16),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(alpha: 0.35),
+                                          blurRadius: 12,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  // Título del Álbum
+                                  Text(
+                                    album.albumName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  // Nombre del Artista + Número de canciones
+                                  Text(
+                                    '${album.artistName} · ${album.tracks.length} canciones',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white60,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                     ),
-                    itemBuilder: (context, index) {
-                      final track = tracks[index];
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 2,
-                        ),
-                        leading: TrackCoverImage(
-                          coverUrl: _api.coverUrlForTrackObject(track),
-                          width: 46,
-                          height: 46,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        title: Text(
-                          track.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          track.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Text(
-                          track.durationLabel,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                        onTap: () => playerController.playTrack(
-                          track,
-                          queue: tracks,
-                        ),
-                      );
-                    },
-                  ),
+                    const SliverPadding(
+                      padding: EdgeInsets.only(bottom: 120),
+                    ),
+                  ],
                 ),
-                const SliverPadding(
-                  padding: EdgeInsets.only(bottom: 120),
-                ),
-              ],
-            ),
-          );
+              );
             },
           );
         },
@@ -359,134 +458,89 @@ class _ServerDialogState extends State<_ServerDialog> {
       _statusMessage = null;
     });
 
-    final tempConfig = ServerConfig(initialUrl: candidate);
-    final tempApi = MusicApi(config: tempConfig);
-
+    final testApi = MusicApi(config: ServerConfig(initialUrl: candidate));
     try {
-      final result = await tempApi.health();
+      final info = await testApi.health();
+      final tracks = info['tracks'] ?? 0;
+      serverConfig.setBaseUrl(candidate);
+
       if (!mounted) return;
       setState(() {
         _testing = false;
         _statusIsError = false;
-        _statusMessage = 'Conexión exitosa: ${result['status'] ?? 'OK'}';
+        _statusMessage = '¡Conexión exitosa! Servidor con $tracks canciones.';
       });
-    } catch (error) {
+
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
       if (!mounted) return;
-      setState(() {
-        _testing = false;
-        _statusIsError = true;
-        _statusMessage = error.toString();
-      });
-    }
-  }
-
-  Future<void> _resetServerLibrary() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('¿Empezar desde cero?'),
-        content: const Text('Esto borrará todas las canciones y archivos guardados en el servidor permanentemente.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Borrar todo'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
-
-    setState(() {
-      _testing = true;
-      _statusMessage = 'Reiniciando biblioteca...';
-    });
-
-    try {
-      await widget.api.resetLibrary();
-      await trackMetadataStore.clearCache();
-      if (!mounted) return;
-      setState(() {
-        _testing = false;
-        _statusIsError = false;
-        _statusMessage = 'Biblioteca reiniciada a cero con éxito.';
-      });
+      Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _testing = false;
         _statusIsError = true;
-        _statusMessage = 'Error al reiniciar: $e';
+        _statusMessage = e.toString();
       });
     }
-  }
-
-  void _save() {
-    final candidate = _urlController.text.trim();
-    if (!ServerConfig.isValidUrl(candidate)) {
-      setState(() {
-        _statusIsError = true;
-        _statusMessage = 'Ingresa una URL válida (ej. https://loose-front-cognitive-sons.trycloudflare.com)';
-      });
-      return;
-    }
-    serverConfig.setBaseUrl(candidate);
-    Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return AlertDialog(
-      title: const Text('Servidor NadMusic'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            controller: _urlController,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            enableSuggestions: false,
-            textCapitalization: TextCapitalization.none,
-            decoration: const InputDecoration(
-              labelText: 'URL del servidor',
-              hintText: 'https://loose-front-cognitive-sons.trycloudflare.com',
-              border: OutlineInputBorder(),
+      title: const Text('Configurar Servidor NadMusic'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Ingresa la URL pública de tu servidor (ejemplo Cloudflare Tunnel o red local):',
+              style: TextStyle(fontSize: 13),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Emulador Android: http://10.0.2.2:8000\n'
-            'Web / Simulador iOS local: http://localhost:8000',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          if (_statusMessage != null) ...[
             const SizedBox(height: 12),
-            Text(
-              _statusMessage!,
-              style: TextStyle(
-                color: _statusIsError
-                    ? Theme.of(context).colorScheme.error
-                    : Theme.of(context).colorScheme.primary,
+            TextField(
+              controller: _urlController,
+              decoration: const InputDecoration(
+                labelText: 'URL del servidor',
+                hintText: 'https://loose-front-cognitive-sons.trycloudflare.com',
+                border: OutlineInputBorder(),
+                isDense: true,
               ),
+              keyboardType: TextInputType.url,
+              autocorrect: false,
             ),
+            if (_statusMessage != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: _statusIsError
+                      ? theme.colorScheme.errorContainer
+                      : theme.colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _statusMessage!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _statusIsError
+                        ? theme.colorScheme.onErrorContainer
+                        : theme.colorScheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ],
           ],
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.red,
-              side: const BorderSide(color: Colors.red),
-            ),
-            onPressed: _testing ? null : _resetServerLibrary,
-            icon: const Icon(Icons.delete_forever),
-            label: const Text('Borrar todo y empezar de cero'),
-          ),
-        ],
+        ),
       ),
       actions: [
         TextButton(
+          onPressed: _testing ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
           onPressed: _testing ? null : _testConnection,
           child: _testing
               ? const SizedBox(
@@ -494,17 +548,77 @@ class _ServerDialogState extends State<_ServerDialog> {
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Probar'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(
-          onPressed: _save,
-          child: const Text('Guardar'),
+              : const Text('Guardar y Probar'),
         ),
       ],
+    );
+  }
+}
+
+class _ErrorView extends StatelessWidget {
+  const _ErrorView({
+    required this.error,
+    required this.onRetry,
+    required this.onConfigureServer,
+  });
+
+  final String error;
+  final VoidCallback onRetry;
+  final VoidCallback onConfigureServer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.cloud_off_rounded,
+              size: 64,
+              color: theme.colorScheme.error,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'No se pudo conectar al servidor',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              error,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: onConfigureServer,
+                  icon: const Icon(Icons.dns_outlined),
+                  label: const Text('Cambiar Servidor'),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Reintentar'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
