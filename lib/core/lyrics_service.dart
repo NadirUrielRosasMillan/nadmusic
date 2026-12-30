@@ -188,19 +188,6 @@ class LyricsService {
     return found;
   }
 
-  Future<void> saveManualLyrics(int trackId, LyricsResult result) async {
-    await _saveToCache(trackId, result);
-    if (result.artistName.isNotEmpty &&
-        !Track.isPlaceholderArtist(result.artistName)) {
-      await _metadataStore.saveResolvedMetadata(
-        trackId,
-        title: result.trackName,
-        artist: result.artistName,
-        album: result.albumName,
-      );
-    }
-  }
-
   Future<LyricsResult?> _getCached(int trackId) async {
     final mem = _memoryCache[trackId];
     if (mem != null) return mem;

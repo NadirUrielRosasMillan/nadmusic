@@ -7,6 +7,7 @@ import 'app.dart';
 import 'core/download_service.dart';
 import 'core/favorites_service.dart';
 import 'core/metadata_store.dart';
+import 'core/profile_service.dart';
 import 'core/recent_service.dart';
 
 Future<void> main() async {
@@ -16,6 +17,7 @@ Future<void> main() async {
   await downloadService.init();
   await recentTracksService.init();
   await favoritesService.init();
+  await profileService.init();
 
   try {
     final session = await AudioSession.instance;

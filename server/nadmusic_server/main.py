@@ -6,6 +6,7 @@ Ejecutar:  uvicorn nadmusic_server.main:app --host 0.0.0.0 --port 8000
 from __future__ import annotations
 
 import logging
+import shutil
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -104,6 +105,7 @@ def list_tracks(
     search: str | None = None,
     artist: str | None = None,
     album: str | None = None,
+    profile_id: str | None = None,
     sort: str = "artist",
     order: str = "asc",
     limit: int = Query(5000, ge=1, le=5000),
@@ -120,6 +122,9 @@ def list_tracks(
     if album:
         where.append("STRIP_ACCENTS(album) = STRIP_ACCENTS(?)")
         params.append(album)
+    if profile_id and profile_id != "admin":
+        where.append("(profile_id = ? OR profile_id = 'shared')")
+        params.append(profile_id)
 
     clause = f"WHERE {' AND '.join(where)}" if where else ""
     order_by = _SORT_COLUMNS.get(sort, _SORT_COLUMNS["artist"])
@@ -187,24 +192,38 @@ def get_track_cover(track_id: int):
 
 
 @app.get("/api/v1/albums")
-def list_albums():
+def list_albums(profile_id: str | None = None):
+    where, params = [], []
+    if profile_id and profile_id != "admin":
+        where.append("(profile_id = ? OR profile_id = 'shared')")
+        params.append(profile_id)
+    clause = f"WHERE {' AND '.join(where)}" if where else ""
+
     with db.connect() as conn:
         rows = conn.execute(
-            """SELECT MAX(album) AS album, MAX(artist) AS artist, COUNT(*) AS track_count, MAX(year) AS year,
+            f"""SELECT MAX(album) AS album, MAX(artist) AS artist, COUNT(*) AS track_count, MAX(year) AS year,
                       MIN(id) AS cover_track_id
-               FROM tracks GROUP BY STRIP_ACCENTS(album), STRIP_ACCENTS(artist)
-               ORDER BY MAX(album)"""
+               FROM tracks {clause} GROUP BY STRIP_ACCENTS(album), STRIP_ACCENTS(artist)
+               ORDER BY MAX(album)""",
+            params,
         ).fetchall()
     return {"items": [dict(r) for r in rows]}
 
 
 @app.get("/api/v1/artists")
-def list_artists():
+def list_artists(profile_id: str | None = None):
+    where, params = [], []
+    if profile_id and profile_id != "admin":
+        where.append("(profile_id = ? OR profile_id = 'shared')")
+        params.append(profile_id)
+    clause = f"WHERE {' AND '.join(where)}" if where else ""
+
     with db.connect() as conn:
         rows = conn.execute(
-            """SELECT MAX(artist) AS artist, COUNT(*) AS track_count,
+            f"""SELECT MAX(artist) AS artist, COUNT(*) AS track_count,
                       COUNT(DISTINCT STRIP_ACCENTS(album)) AS album_count
-               FROM tracks GROUP BY STRIP_ACCENTS(artist) ORDER BY MAX(artist)"""
+               FROM tracks {clause} GROUP BY STRIP_ACCENTS(artist) ORDER BY MAX(artist)""",
+            params,
         ).fetchall()
     return {"items": [dict(r) for r in rows]}
 
@@ -214,12 +233,22 @@ def stats():
     with db.connect() as conn:
         row = conn.execute(
             """SELECT COUNT(*) AS tracks,
-                      COUNT(DISTINCT artist COLLATE NOCASE) AS artists,
-                      COUNT(DISTINCT album COLLATE NOCASE) AS albums,
+                      COUNT(DISTINCT STRIP_ACCENTS(artist)) AS artists,
+                      COUNT(DISTINCT STRIP_ACCENTS(album)) AS albums,
                       COALESCE(SUM(duration_ms), 0) AS total_duration_ms
                FROM tracks"""
         ).fetchone()
-    return dict(row)
+
+    total_bytes, used_bytes, free_bytes = shutil.disk_usage(MUSIC_DIR)
+    avg_song_bytes = 7 * 1024 * 1024
+    est_songs_remaining = free_bytes // avg_song_bytes
+
+    res = dict(row)
+    res["disk_total_gb"] = round(total_bytes / (1024 ** 3), 1)
+    res["disk_used_gb"] = round(used_bytes / (1024 ** 3), 1)
+    res["disk_free_gb"] = round(free_bytes / (1024 ** 3), 1)
+    res["estimated_songs_remaining"] = est_songs_remaining
+    return res
 
 
 # --------------------------------------------------------------------------- #

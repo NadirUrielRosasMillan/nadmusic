@@ -188,11 +188,17 @@ class _PlayerSheetState extends State<PlayerSheet> {
             _palette?.darkMutedColor?.color ??
             const Color(0xFF0F172A);
 
-        return Material(
-          color: Colors.transparent,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(28),
-            child: AnimatedContainer(
+        return GestureDetector(
+          onVerticalDragEnd: (details) {
+            if (details.primaryVelocity != null && details.primaryVelocity! > 200) {
+              Navigator.of(context).pop();
+            }
+          },
+          child: Material(
+            color: Colors.transparent,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(28),
+              child: AnimatedContainer(
               duration: const Duration(milliseconds: 600),
               curve: Curves.easeInOut,
               child: Stack(
@@ -300,7 +306,8 @@ class _PlayerSheetState extends State<PlayerSheet> {
               ),
             ),
           ),
-        );
+        ),
+      );
       },
     );
   }

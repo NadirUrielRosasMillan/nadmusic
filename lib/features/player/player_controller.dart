@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import '../../core/config.dart';
+import '../../core/download_service.dart';
 import '../../core/metadata_store.dart';
 import '../../core/recent_service.dart';
 import '../../models/track.dart';
@@ -48,54 +50,19 @@ class PlayerController extends ChangeNotifier {
           : null;
 
   void _onMetadataUpdated() {
-    if (_queue.isNotEmpty) {
-      notifyListeners();
-    }
+    notifyListeners();
   }
 
+  bool get isPlaying => _player?.playing ?? false;
   bool get loading => _loading;
   String? get error => _error;
-  bool get isPlaying => _player?.playing ?? false;
-  Duration get position => _player?.position ?? Duration.zero;
-  Duration get duration => _player?.duration ?? Duration.zero;
-
   bool get isShuffle => _isShuffle;
   PlayerRepeatMode get repeatMode => _repeatMode;
 
-  bool get hasNext {
-    if (_queue.isEmpty) return false;
-    if (_isShuffle ||
-        _repeatMode == PlayerRepeatMode.all ||
-        _repeatMode == PlayerRepeatMode.one) {
-      return true;
-    }
-    return _currentIndex >= 0 && _currentIndex + 1 < _queue.length;
-  }
-
-  bool get hasPrevious {
-    if (_queue.isEmpty) return false;
-    if (position.inSeconds > 3) return true;
-    if (_isShuffle ||
-        _repeatMode == PlayerRepeatMode.all ||
-        _repeatMode == PlayerRepeatMode.one) {
-      return true;
-    }
-    return _currentIndex > 0;
-  }
-
-  Future<void> _ensureAudioSessionActive() async {
-    if (_injectedPlayer != null) return;
-    try {
-      final session = await AudioSession.instance;
-      if (!_audioSessionConfigured) {
-        await session.configure(const AudioSessionConfiguration.music());
-        _audioSessionConfigured = true;
-      }
-      await session.setActive(true);
-    } catch (_) {
-      // Ignorar si no hay canal nativo disponible (ej. tests/web)
-    }
-  }
+  Duration get position => _player?.position ?? Duration.zero;
+  Duration get duration => _player?.duration ?? Duration.zero;
+  bool get hasNext => _currentIndex + 1 < _queue.length;
+  bool get hasPrevious => _currentIndex > 0;
 
   AudioPlayer _ensurePlayer() {
     final existing = _player;
@@ -133,12 +100,20 @@ class PlayerController extends ChangeNotifier {
     return player;
   }
 
-  AudioSource _buildAudioSource(Track rawTrack) {
+  Future<AudioSource> _buildAudioSource(Track rawTrack) async {
     final track = _metadataStore.displayTrack(rawTrack);
-    final url = '${_config.baseUrl}/api/v1/tracks/${track.id}/stream';
+
+    final localAudioPath = await downloadService.getLocalAudioPath(track);
+    final localCoverPath = await downloadService.getLocalCoverPath(track);
+
+    final Uri audioUri = (localAudioPath != null && File(localAudioPath).existsSync())
+        ? Uri.file(localAudioPath)
+        : Uri.parse('${_config.baseUrl}/api/v1/tracks/${track.id}/stream');
 
     Uri? artUri;
-    if (track.coverUrl != null && track.coverUrl!.isNotEmpty) {
+    if (localCoverPath != null && File(localCoverPath).existsSync()) {
+      artUri = Uri.file(localCoverPath);
+    } else if (track.coverUrl != null && track.coverUrl!.isNotEmpty) {
       final coverStr = track.coverUrl!;
       artUri = Uri.parse(
         coverStr.startsWith('http') ? coverStr : '${_config.baseUrl}$coverStr',
@@ -158,7 +133,15 @@ class PlayerController extends ChangeNotifier {
       artUri: artUri,
     );
 
-    return AudioSource.uri(Uri.parse(url), tag: mediaItem);
+    return AudioSource.uri(audioUri, tag: mediaItem);
+  }
+
+  Future<List<AudioSource>> _buildAudioSources(List<Track> tracks) async {
+    final list = <AudioSource>[];
+    for (final t in tracks) {
+      list.add(await _buildAudioSource(t));
+    }
+    return list;
   }
 
   Future<void> playQueue(List<Track> tracks, {int initialIndex = 0}) async {
@@ -200,45 +183,116 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  bool get _canEditLoadedQueue =>
+      _queue.isNotEmpty && _hasLoadedQueue && _player != null;
+
+  /// Inserta [track] justo después de la canción actual.
   Future<void> playNext(Track track) async {
-    if (_queue.isEmpty || !_hasLoadedQueue || _player == null) {
+    if (!_canEditLoadedQueue) {
       await playTrack(track);
       return;
     }
-    final insertIndex = (_currentIndex >= 0 && _currentIndex < _queue.length) ? _currentIndex + 1 : _queue.length;
+    final insertIndex = (_currentIndex + 1).clamp(0, _queue.length);
     _queue.insert(insertIndex, track);
-    try {
-      final source = _buildAudioSource(track);
-      final currentSource = _player?.audioSource;
-      if (currentSource is ConcatenatingAudioSource) {
-        await currentSource.insert(insertIndex, source);
-      } else {
-        final sources = _queue.map(_buildAudioSource).toList(growable: false);
-        final pos = _player?.position ?? Duration.zero;
-        await _player?.setAudioSources(sources, initialIndex: _currentIndex, initialPosition: pos);
-      }
-    } catch (_) {}
     notifyListeners();
+    try {
+      final source = await _buildAudioSource(track);
+      await _player!.insertAudioSource(insertIndex, source);
+    } catch (_) {
+      await _resyncAudioSources();
+    }
   }
 
+  /// Añade [track] al final de la cola.
   Future<void> addToQueue(Track track) async {
-    if (_queue.isEmpty || !_hasLoadedQueue || _player == null) {
+    if (!_canEditLoadedQueue) {
       await playTrack(track);
       return;
     }
     _queue.add(track);
-    try {
-      final source = _buildAudioSource(track);
-      final currentSource = _player?.audioSource;
-      if (currentSource is ConcatenatingAudioSource) {
-        await currentSource.add(source);
-      } else {
-        final sources = _queue.map(_buildAudioSource).toList(growable: false);
-        final pos = _player?.position ?? Duration.zero;
-        await _player?.setAudioSources(sources, initialIndex: _currentIndex, initialPosition: pos);
-      }
-    } catch (_) {}
     notifyListeners();
+    try {
+      final source = await _buildAudioSource(track);
+      await _player!.addAudioSource(source);
+    } catch (_) {
+      await _resyncAudioSources();
+    }
+  }
+
+  /// Reconstruye las fuentes del reproductor conservando la posición actual.
+  Future<void> _resyncAudioSources() async {
+    final player = _player;
+    if (player == null || _queue.isEmpty) return;
+    try {
+      final sources = await _buildAudioSources(_queue);
+      await player.setAudioSources(
+        sources,
+        initialIndex: _currentIndex.clamp(0, _queue.length - 1),
+        initialPosition: player.position,
+      );
+    } catch (_) {}
+  }
+
+  /// Reordena la cola del reproductor.
+  Future<void> reorderQueue(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 || oldIndex >= _queue.length) return;
+    if (newIndex < 0 || newIndex > _queue.length) return;
+
+    var actualNewIndex = newIndex;
+    if (oldIndex < actualNewIndex) {
+      actualNewIndex -= 1;
+    }
+    if (oldIndex == actualNewIndex) return;
+
+    final item = _queue.removeAt(oldIndex);
+    _queue.insert(actualNewIndex, item);
+
+    if (_currentIndex == oldIndex) {
+      _currentIndex = actualNewIndex;
+    } else if (oldIndex < _currentIndex && actualNewIndex >= _currentIndex) {
+      _currentIndex -= 1;
+    } else if (oldIndex > _currentIndex && actualNewIndex <= _currentIndex) {
+      _currentIndex += 1;
+    }
+
+    notifyListeners();
+
+    final player = _player;
+    if (player != null && _hasLoadedQueue) {
+      try {
+        await player.moveAudioSource(oldIndex, actualNewIndex);
+      } catch (_) {
+        await _resyncAudioSources();
+      }
+    }
+  }
+
+  /// Elimina la canción en [index] de la cola.
+  Future<void> removeFromQueue(int index) async {
+    if (index < 0 || index >= _queue.length) return;
+    if (_queue.length == 1) {
+      await stop();
+      return;
+    }
+
+    _queue.removeAt(index);
+    if (index < _currentIndex) {
+      _currentIndex -= 1;
+    } else if (index == _currentIndex) {
+      if (_currentIndex >= _queue.length) {
+        _currentIndex = _queue.length - 1;
+      }
+    }
+    notifyListeners();
+
+    final player = _player;
+    if (player != null && _hasLoadedQueue) {
+      try {
+        await player.removeAudioSourceAt(index);
+      } catch (_) {
+        await _resyncAudioSources();
+      }
+    }
   }
 
   Future<void> _seekToIndexAndPlay(int index) async {
@@ -278,7 +332,7 @@ class PlayerController extends ChangeNotifier {
             .resolveTrack(rawTrack)
             .timeout(const Duration(milliseconds: 1400), onTimeout: () => rawTrack);
       }
-      final sources = _queue.map(_buildAudioSource).toList(growable: false);
+      final sources = await _buildAudioSources(_queue);
       await player.setAudioSources(
         sources,
         initialIndex: _currentIndex,
@@ -303,129 +357,70 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  LoopMode _toLoopMode(PlayerRepeatMode mode) {
-    switch (mode) {
-      case PlayerRepeatMode.off:
-        return LoopMode.off;
-      case PlayerRepeatMode.all:
-        return LoopMode.all;
-      case PlayerRepeatMode.one:
-        return LoopMode.one;
+  Future<void> removeTrackById(int trackId) async {
+    final idx = _queue.indexWhere((t) => t.id == trackId);
+    if (idx != -1) {
+      await removeFromQueue(idx);
     }
   }
 
-  Future<void> _crossfadeTransition(Future<void> Function() action) async {
+  Future<void> togglePlayPause() async {
     final player = _player;
-    if (player == null || !player.playing || _injectedPlayer != null) {
-      await action();
+    if (player == null) {
+      if (_queue.isNotEmpty) {
+        _currentIndex = 0;
+        await _loadAndPlayQueue();
+      }
       return;
     }
+    if (player.playing) {
+      await player.pause();
+    } else {
+      await player.play();
+    }
+    notifyListeners();
+  }
 
-    try {
-      // Fade out
-      for (double vol = 1.0; vol >= 0.0; vol -= 0.25) {
-        await player.setVolume(vol.clamp(0.0, 1.0));
-        await Future.delayed(const Duration(milliseconds: 30));
-      }
-
-      await action();
-
-      // Fade in
-      for (double vol = 0.0; vol <= 1.0; vol += 0.25) {
-        await player.setVolume(vol.clamp(0.0, 1.0));
-        await Future.delayed(const Duration(milliseconds: 30));
-      }
-      await player.setVolume(1.0);
-    } catch (_) {
-      try {
-        await player.setVolume(1.0);
-      } catch (_) {}
-      await action();
+  Future<void> seek(Duration pos) async {
+    final player = _player;
+    if (player != null) {
+      await player.seek(pos);
+      notifyListeners();
     }
   }
 
   Future<void> next() async {
-    await _crossfadeTransition(() async {
-      if (_queue.isEmpty) return;
-      final player = _player;
-      if (player != null && _hasLoadedQueue) {
-        try {
-          await _ensureAudioSessionActive();
-          if (player.hasNext) {
-            await player.seekToNext();
-          } else if (_repeatMode == PlayerRepeatMode.all) {
-            await player.seek(Duration.zero, index: 0);
-          }
-          if (!player.playing) {
-            await player.play();
-          }
-          return;
-        } catch (_) {
-          // Fallback al índice local
-        }
-      }
-
-      if (_currentIndex + 1 < _queue.length) {
-        _currentIndex++;
-      } else if (_repeatMode == PlayerRepeatMode.all) {
-        _currentIndex = 0;
-      } else {
-        return;
-      }
+    if (!hasNext) return;
+    _currentIndex++;
+    notifyListeners();
+    if (_hasLoadedQueue && _player != null) {
+      await _seekToIndexAndPlay(_currentIndex);
+    } else {
       await _loadAndPlayQueue();
-    });
+    }
   }
 
   Future<void> previous() async {
-    await _crossfadeTransition(() async {
-      if (_queue.isEmpty) return;
-
-      if (position.inSeconds > 3) {
-        await seek(Duration.zero);
-        return;
-      }
-
-      final player = _player;
-      if (player != null && _hasLoadedQueue) {
-        try {
-          await _ensureAudioSessionActive();
-          if (player.hasPrevious) {
-            await player.seekToPrevious();
-          } else if (_repeatMode == PlayerRepeatMode.all) {
-            await player.seek(Duration.zero, index: _queue.length - 1);
-          } else {
-            await player.seek(Duration.zero);
-          }
-          if (!player.playing) {
-            await player.play();
-          }
-          return;
-        } catch (_) {
-          // Fallback al índice local
-        }
-      }
-
-      if (_currentIndex > 0) {
-        _currentIndex--;
-      } else if (_repeatMode == PlayerRepeatMode.all) {
-        _currentIndex = _queue.length - 1;
-      } else {
-        await seek(Duration.zero);
-        return;
-      }
-      await _loadAndPlayQueue();
-    });
-  }
-
-  void toggleShuffle() {
-    _isShuffle = !_isShuffle;
-    try {
-      _player?.setShuffleModeEnabled(_isShuffle);
-    } catch (_) {}
+    if (!hasPrevious) return;
+    _currentIndex--;
     notifyListeners();
+    if (_hasLoadedQueue && _player != null) {
+      await _seekToIndexAndPlay(_currentIndex);
+    } else {
+      await _loadAndPlayQueue();
+    }
   }
 
-  void toggleRepeat() {
+  Future<void> toggleShuffle() async {
+    _isShuffle = !_isShuffle;
+    notifyListeners();
+    final player = _player;
+    if (player != null) {
+      await player.setShuffleModeEnabled(_isShuffle);
+    }
+  }
+
+  Future<void> toggleRepeat() async {
     switch (_repeatMode) {
       case PlayerRepeatMode.off:
         _repeatMode = PlayerRepeatMode.all;
@@ -437,104 +432,59 @@ class PlayerController extends ChangeNotifier {
         _repeatMode = PlayerRepeatMode.off;
         break;
     }
-    try {
-      _player?.setLoopMode(_toLoopMode(_repeatMode));
-    } catch (_) {}
     notifyListeners();
+    final player = _player;
+    if (player != null) {
+      await player.setLoopMode(_toLoopMode(_repeatMode));
+    }
+  }
+
+  LoopMode _toLoopMode(PlayerRepeatMode mode) {
+    switch (mode) {
+      case PlayerRepeatMode.off:
+        return LoopMode.off;
+      case PlayerRepeatMode.all:
+        return LoopMode.all;
+      case PlayerRepeatMode.one:
+        return LoopMode.one;
+    }
   }
 
   Future<void> retryCurrent() async {
-    final track = currentTrack;
-    if (track != null) {
-      await _loadAndPlayQueue();
-    }
-  }
-
-  void reorderQueue(int oldIndex, int newIndex) {
-    if (oldIndex < newIndex) {
-      newIndex -= 1;
-    }
-    if (oldIndex < 0 ||
-        oldIndex >= _queue.length ||
-        newIndex < 0 ||
-        newIndex > _queue.length) {
-      return;
-    }
-    final item = _queue.removeAt(oldIndex);
-    _queue.insert(newIndex, item);
-
-    if (_currentIndex == oldIndex) {
-      _currentIndex = newIndex;
-    } else if (oldIndex < _currentIndex && newIndex >= _currentIndex) {
-      _currentIndex--;
-    } else if (oldIndex > _currentIndex && newIndex <= _currentIndex) {
-      _currentIndex++;
-    }
-
-    try {
-      if (_hasLoadedQueue) {
-        _player?.moveAudioSource(oldIndex, newIndex);
-      }
-    } catch (_) {}
-    notifyListeners();
-  }
-
-  void removeFromQueue(int index) {
-    if (index < 0 || index >= _queue.length) return;
-    _queue.removeAt(index);
-    final wasCurrent = index == _currentIndex;
-    if (wasCurrent) {
-      if (_queue.isEmpty) {
-        _currentIndex = -1;
-        _hasLoadedQueue = false;
-        _player?.stop();
-      } else {
-        _currentIndex = _currentIndex.clamp(0, _queue.length - 1);
-      }
-    } else if (index < _currentIndex) {
-      _currentIndex--;
-    }
-
-    try {
-      if (_hasLoadedQueue) {
-        _player?.removeAudioSourceAt(index);
-      }
-    } catch (_) {}
-    notifyListeners();
-  }
-
-  Future<void> jumpToIndex(int index) async {
-    if (index < 0 || index >= _queue.length) return;
-    _currentIndex = index;
+    if (_queue.isEmpty) return;
     await _loadAndPlayQueue();
   }
 
-  Future<void> togglePlayPause() async {
+  Future<void> stop() async {
     final player = _player;
-    if (player == null) return;
-    if (player.playing) {
-      await player.pause();
-    } else {
-      await _ensureAudioSessionActive();
-      await player.play();
+    if (player != null) {
+      await player.stop();
     }
+    _queue = [];
+    _currentIndex = -1;
+    _hasLoadedQueue = false;
+    _loading = false;
+    _error = null;
     notifyListeners();
   }
 
-  Future<void> seek(Duration position) async {
-    final player = _player;
-    if (player == null) return;
-    await player.seek(position);
-    notifyListeners();
+  Future<void> _ensureAudioSessionActive() async {
+    if (_injectedPlayer != null) return;
+    try {
+      final session = await AudioSession.instance;
+      if (!_audioSessionConfigured) {
+        await session.configure(const AudioSessionConfiguration.music());
+        _audioSessionConfigured = true;
+      }
+      await session.setActive(true);
+    } catch (_) {}
   }
 
   @override
   void dispose() {
-    _metadataStore.removeListener(_onMetadataUpdated);
     for (final sub in _subscriptions) {
       sub.cancel();
     }
-    _subscriptions.clear();
     _player?.dispose();
     super.dispose();
   }

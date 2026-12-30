@@ -199,6 +199,7 @@ def upsert_file(
     source: str | None = None,
     source_id: str | None = None,
     preferred_id: int | None = None,
+    profile_id: str = "admin",
 ) -> int:
     path = path.resolve()
     if source is None:
@@ -224,16 +225,16 @@ def upsert_file(
         ).fetchone() is None:
             conn.execute(
                 """INSERT INTO tracks (title, artist, album, duration_ms, track_no, year,
-                   has_cover, mtime, source, source_id, path, id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (*values, source, source_id, str(path), preferred_id),
+                   has_cover, mtime, source, source_id, path, id, profile_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (*values, source, source_id, str(path), preferred_id, profile_id),
             )
             return preferred_id
         cur = conn.execute(
             """INSERT INTO tracks (title, artist, album, duration_ms, track_no, year,
-               has_cover, mtime, source, source_id, path)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (*values, source, source_id, str(path)),
+               has_cover, mtime, source, source_id, path, profile_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (*values, source, source_id, str(path), profile_id),
         )
         return int(cur.lastrowid)
 

@@ -1,43 +1,69 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/track.dart';
+import 'profile_service.dart';
 
-class RecentTracksService {
-  static const String _key = 'nadmusic_recent_tracks_v1';
-  final List<Track> _recent = [];
-  bool _initialized = false;
+class RecentTracksService extends ChangeNotifier {
+  final Map<String, List<Track>> _profileRecents = {};
 
-  Future<void> init() async {
-    if (_initialized) return;
+  String get _currentKey => 'nadmusic_recent_${profileService.currentProfile.id}';
+
+  List<Track> get tracks {
+    final key = _currentKey;
+    if (!_profileRecents.containsKey(key)) {
+      _loadProfileRecent(key);
+      return const [];
+    }
+    return List.unmodifiable(_profileRecents[key]!);
+  }
+
+  Future<void> _loadProfileRecent(String key) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final str = prefs.getString(_key);
+      final str = prefs.getString(key);
       if (str != null && str.isNotEmpty) {
         final list = jsonDecode(str) as List<dynamic>;
-        _recent.clear();
-        _recent.addAll(list.map((e) => Track.fromJson(e as Map<String, dynamic>)));
+        _profileRecents[key] = list.map((e) => Track.fromJson(e as Map<String, dynamic>)).toList();
+      } else {
+        _profileRecents[key] = [];
       }
+      notifyListeners();
     } catch (_) {}
-    _initialized = true;
   }
 
-  List<Track> get tracks => List.unmodifiable(_recent);
+  Future<void> init() async {
+    await _loadProfileRecent(_currentKey);
+  }
 
   Future<void> addTrack(Track track) async {
-    await init();
-    _recent.removeWhere((t) => t.id == track.id);
-    _recent.insert(0, track);
-    if (_recent.length > 20) {
-      _recent.removeRange(20, _recent.length);
+    final key = _currentKey;
+    final list = _profileRecents.putIfAbsent(key, () => []);
+    list.removeWhere((t) => t.id == track.id);
+    list.insert(0, track);
+    if (list.length > 20) {
+      list.removeRange(20, list.length);
     }
-    await _save();
+    notifyListeners();
+    await _save(key, list);
   }
 
-  Future<void> _save() async {
+  Future<void> removeTrack(int trackId) async {
+    final key = _currentKey;
+    final list = _profileRecents.putIfAbsent(key, () => []);
+    final before = list.length;
+    list.removeWhere((t) => t.id == trackId);
+    if (list.length != before) {
+      notifyListeners();
+      await _save(key, list);
+    }
+  }
+
+  Future<void> _save(String key, List<Track> list) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final jsonList = _recent.map((t) => t.toJson()).toList();
-      await prefs.setString(_key, jsonEncode(jsonList));
+      final jsonList = list.map((t) => t.toJson()).toList();
+      await prefs.setString(key, jsonEncode(jsonList));
     } catch (_) {}
   }
 }

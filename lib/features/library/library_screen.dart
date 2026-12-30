@@ -7,6 +7,7 @@ import '../../core/config.dart';
 import '../../core/download_service.dart';
 import '../../core/favorites_service.dart';
 import '../../core/metadata_store.dart';
+import '../../core/profile_service.dart';
 import '../../models/track.dart';
 import '../common/track_cover_image.dart';
 import '../player/player_controller.dart';
@@ -194,6 +195,264 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
+  void _showProfileSwitcherDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AnimatedBuilder(
+        animation: profileService,
+        builder: (context, _) {
+          final current = profileService.currentProfile;
+          final isAdmin = profileService.isAdmin;
+          final profiles = profileService.profiles;
+
+          return AlertDialog(
+            title: Text(isAdmin ? 'Administrar Perfiles Familiares' : 'Mi Perfil'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      backgroundColor: isAdmin ? const Color(0xFFFA233B) : Colors.white24,
+                      child: Icon(
+                        isAdmin ? Icons.admin_panel_settings_rounded : Icons.person_rounded,
+                        color: Colors.white,
+                      ),
+                    ),
+                    title: Text(current.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(isAdmin ? 'Administrador Maestro' : 'Perfil Familiar'),
+                  ),
+                  const Divider(),
+                  if (isAdmin) ...[
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 4),
+                      child: Text('Perfiles Creados:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white70)),
+                    ),
+                    ...profiles.map((p) {
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          p.isAdmin ? Icons.star_rounded : Icons.person_outline_rounded,
+                          color: p.id == current.id ? const Color(0xFFFA233B) : Colors.white70,
+                        ),
+                        title: Text(p.name),
+                        subtitle: Text('PIN: ${p.pin}'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Modificar PIN',
+                              icon: const Icon(Icons.key_rounded, size: 20, color: Colors.white70),
+                              onPressed: () => _showEditPinDialog(p),
+                            ),
+                            if (!p.isAdmin)
+                              IconButton(
+                                tooltip: 'Eliminar Perfil',
+                                icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Colors.redAccent),
+                                onPressed: () => _confirmDeleteProfile(p),
+                              ),
+                          ],
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 8),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.add_circle_outline_rounded, color: Colors.greenAccent),
+                      title: const Text('Crear Nuevo Perfil Familiar'),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        _showCreateProfileDialog();
+                      },
+                    ),
+                    const Divider(),
+                  ],
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.logout_rounded, color: Color(0xFFFA233B)),
+                    title: const Text('Cerrar Sesión', style: TextStyle(color: Color(0xFFFA233B))),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      profileService.lockSession();
+                    },
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cerrar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showEditPinDialog(UserProfile profile) {
+    final pinController = TextEditingController(text: profile.pin);
+    String? errorText;
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setStateDialog) => AlertDialog(
+          title: Text('Modificar PIN de ${profile.name}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: pinController,
+                keyboardType: TextInputType.number,
+                maxLength: 4,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'Nuevo PIN de 4 dígitos',
+                  errorText: errorText,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFA233B)),
+              onPressed: () async {
+                final newPin = pinController.text.trim();
+                if (newPin.length != 4) {
+                  setStateDialog(() => errorText = 'El PIN debe tener 4 dígitos');
+                  return;
+                }
+                await profileService.updatePin(profile.id, newPin);
+                if (context.mounted) {
+                  Navigator.of(context).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('PIN de "${profile.name}" actualizado a $newPin')),
+                  );
+                }
+              },
+              child: const Text('Guardar PIN'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _confirmDeleteProfile(UserProfile profile) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Eliminar perfil "${profile.name}"'),
+        content: Text('¿Deseas eliminar permanentemente el perfil de ${profile.name}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () async {
+              await profileService.deleteProfile(profile.id);
+              if (context.mounted) {
+                Navigator.of(context).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Perfil "${profile.name}" eliminado')),
+                );
+              }
+            },
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showCreateProfileDialog() {
+    final nameController = TextEditingController();
+    final pinController = TextEditingController(text: '0000');
+    String? errorText;
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setStateDialog) => AlertDialog(
+          title: const Text('Crear Nuevo Perfil Familiar'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre del perfil (ej. Hermana)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  autofocus: true,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pinController,
+                  keyboardType: TextInputType.number,
+                  maxLength: 4,
+                  decoration: InputDecoration(
+                    labelText: 'Asignar PIN de 4 dígitos',
+                    errorText: errorText,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFA233B)),
+              onPressed: () async {
+                final name = nameController.text.trim();
+                final pin = pinController.text.trim();
+                if (name.isEmpty) {
+                  setStateDialog(() => errorText = 'Ingresa un nombre');
+                  return;
+                }
+                if (pin.length != 4) {
+                  setStateDialog(() => errorText = 'El PIN debe ser de 4 dígitos');
+                  return;
+                }
+                await profileService.createProfile(
+                  name: name,
+                  pin: pin,
+                  avatarIconName: 'person',
+                );
+                if (context.mounted) {
+                  Navigator.of(context).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Perfil "$name" creado con éxito. PIN: $pin')),
+                  );
+                }
+              },
+              child: const Text('Crear Perfil'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -217,10 +476,29 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onPressed: _toggleSearch,
             icon: Icon(_searching ? Icons.close : Icons.search),
           ),
-          IconButton(
-            tooltip: 'Servidor',
-            onPressed: _openServerDialog,
-            icon: const Icon(Icons.dns_outlined),
+          AnimatedBuilder(
+            animation: profileService,
+            builder: (context, _) {
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Perfil (${profileService.currentProfile.name})',
+                    icon: Icon(
+                      profileService.isAdmin ? Icons.account_circle : Icons.account_circle_outlined,
+                      color: profileService.isAdmin ? Colors.white : const Color(0xFFFA233B),
+                    ),
+                    onPressed: _showProfileSwitcherDialog,
+                  ),
+                  if (profileService.isAdmin)
+                    IconButton(
+                      tooltip: 'Servidor',
+                      onPressed: _openServerDialog,
+                      icon: const Icon(Icons.dns_outlined),
+                    ),
+                ],
+              );
+            },
           ),
           IconButton(
             tooltip: 'Recargar',
@@ -306,7 +584,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             title: 'Canciones',
                             count: '${tracks.length}',
                             onTap: () {
-                              playerController.playQueue(tracks, initialIndex: 0);
+                              openAnimatedSheet(
+                                context,
+                                _AllTracksSheet(
+                                  tracks: tracks,
+                                  api: _api,
+                                  onReload: _reload,
+                                ),
+                              );
                             },
                           ),
                           _LibraryCategoryTile(
@@ -340,12 +625,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               );
                             },
                           ),
-                          _LibraryCategoryTile(
-                            icon: Icons.download_rounded,
-                            title: 'Descargadas',
-                            count: '${downloadService.downloadedTracks.length}',
-                            onTap: () {
-                              openAnimatedSheet(context, _DownloadedTracksSheet(api: _api));
+                          AnimatedBuilder(
+                            animation: downloadService,
+                            builder: (context, _) {
+                              final downloadedCount = downloadService.downloadedTracks.length;
+                              return _LibraryCategoryTile(
+                                icon: Icons.download_rounded,
+                                title: 'Descargadas',
+                                count: '$downloadedCount',
+                                onTap: () {
+                                  openAnimatedSheet(context, _DownloadedTracksSheet(api: _api));
+                                },
+                              );
                             },
                           ),
                           const SizedBox(height: 8),
@@ -522,6 +813,299 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   int _uniqueCount(List<Track> tracks, String Function(Track) selector) {
     return tracks.map(selector).where((s) => s.isNotEmpty).toSet().length;
+  }
+}
+
+class _AllTracksSheet extends StatefulWidget {
+  const _AllTracksSheet({
+    required this.tracks,
+    required this.api,
+    required this.onReload,
+  });
+
+  final List<Track> tracks;
+  final MusicApi api;
+  final VoidCallback onReload;
+
+  @override
+  State<_AllTracksSheet> createState() => _AllTracksSheetState();
+}
+
+class _AllTracksSheetState extends State<_AllTracksSheet> {
+  final TextEditingController _searchController = TextEditingController();
+  String _filter = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = widget.tracks.where((t) {
+      if (_filter.isEmpty) return true;
+      final q = _filter.toLowerCase();
+      return t.title.toLowerCase().contains(q) ||
+          t.artist.toLowerCase().contains(q) ||
+          t.album.toLowerCase().contains(q);
+    }).toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Canciones (${filtered.length})'),
+        automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: TextField(
+              controller: _searchController,
+              decoration: InputDecoration(
+                hintText: 'Filtrar canciones...',
+                prefixIcon: const Icon(Icons.search, color: Colors.grey),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                isDense: true,
+              ),
+              onChanged: (val) {
+                setState(() => _filter = val.trim());
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFFA233B),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      playerController.playQueue(filtered, initialIndex: 0);
+                      Navigator.of(context).pop();
+                    },
+                    icon: const Icon(Icons.play_arrow_rounded, color: Colors.white),
+                    label: const Text(
+                      'Reproducir',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      playerController.playQueue(filtered, initialIndex: 0);
+                      if (!playerController.isShuffle) {
+                        playerController.toggleShuffle();
+                      }
+                      Navigator.of(context).pop();
+                    },
+                    icon: const Icon(Icons.shuffle),
+                    label: const Text(
+                      'Aleatorio',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 16),
+          Expanded(
+            child: ListView.builder(
+              itemCount: filtered.length,
+              itemBuilder: (context, index) {
+                final track = filtered[index];
+                return Dismissible(
+                  key: ValueKey('all_tracks_${track.id}_$index'),
+                  direction: DismissDirection.horizontal,
+                  background: Container(
+                    color: const Color(0xFF34C759),
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.queue_music, color: Colors.white),
+                        SizedBox(width: 8),
+                        Text(
+                          'Añadir a la cola',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ),
+                  secondaryBackground: Container(
+                    color: const Color(0xFFFA233B),
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Eliminar del servidor',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
+                        SizedBox(width: 8),
+                        Icon(Icons.delete_outline, color: Colors.white),
+                      ],
+                    ),
+                  ),
+                  confirmDismiss: (direction) async {
+                    if (direction == DismissDirection.startToEnd) {
+                      playerController.addToQueue(track);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('"${track.title}" añadida a la cola'),
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                      return false;
+                    } else {
+                      final confirm = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('Eliminar del servidor'),
+                          content: Text('¿Deseas eliminar "${track.title}" del servidor permanentemente?'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+                            FilledButton(
+                              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                              onPressed: () => Navigator.of(context).pop(true),
+                              child: const Text('Eliminar'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirm == true) {
+                        try {
+                          await widget.api.deleteTrackFromServer(track.id);
+                          await downloadService.removeDownload(track.id);
+                          widget.onReload();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Canción eliminada del servidor'), duration: Duration(seconds: 2)),
+                            );
+                          }
+                          return true;
+                        } catch (err) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Error al eliminar: $err'), duration: Duration(seconds: 2)),
+                            );
+                          }
+                          return false;
+                        }
+                      }
+                      return false;
+                    }
+                  },
+                  child: ListTile(
+                    leading: TrackCoverImage(
+                      coverUrl: widget.api.coverUrlForTrackObject(track),
+                      width: 44,
+                      height: 44,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(track.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert, size: 20, color: Colors.grey),
+                      onSelected: (value) async {
+                        if (value == 'play_next') {
+                          playerController.playNext(track);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Se reproducirá a continuación'), duration: Duration(seconds: 2)),
+                          );
+                        } else if (value == 'add_to_queue') {
+                          playerController.addToQueue(track);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Añadida a la cola de reproducción'), duration: Duration(seconds: 2)),
+                          );
+                        } else if (value == 'delete_server') {
+                          final confirm = await showDialog<bool>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('Eliminar del servidor'),
+                              content: Text('¿Deseas eliminar "${track.title}" del servidor permanentemente?'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                                  onPressed: () => Navigator.of(context).pop(true),
+                                  child: const Text('Eliminar'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirm == true) {
+                            try {
+                              await widget.api.deleteTrackFromServer(track.id);
+                              await downloadService.removeDownload(track.id);
+                              widget.onReload();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Canción eliminada del servidor'), duration: Duration(seconds: 2)),
+                                );
+                              }
+                            } catch (err) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Error al eliminar: $err'), duration: Duration(seconds: 2)),
+                                );
+                              }
+                            }
+                          }
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        const PopupMenuItem(
+                          value: 'play_next',
+                          child: Text('Reproducir siguiente'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'add_to_queue',
+                          child: Text('Añadir a la cola'),
+                        ),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(
+                          value: 'delete_server',
+                          child: Text('Eliminar del servidor', style: TextStyle(color: Colors.red)),
+                        ),
+                      ],
+                    ),
+                    onTap: () {
+                      playerController.playTrack(track, queue: filtered, initialIndex: index);
+                      Navigator.of(context).pop();
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -865,7 +1449,6 @@ class _AlbumDetailSheetState extends State<AlbumDetailSheet> {
                             : () async {
                                 try {
                                   await downloadService.downloadTrack(track);
-                                  setState(() {});
                                   if (context.mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(content: Text('"${track.title}" descargada con éxito')),
@@ -1311,33 +1894,63 @@ class _FavoritesSheet extends StatelessWidget {
   }
 }
 
-class _DownloadedTracksSheet extends StatefulWidget {
+class _DownloadedTracksSheet extends StatelessWidget {
   const _DownloadedTracksSheet({required this.api});
 
   final MusicApi api;
 
-  @override
-  State<_DownloadedTracksSheet> createState() => _DownloadedTracksSheetState();
-}
+  Future<void> _deleteSingleDownload(BuildContext context, Track track) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Eliminar descarga'),
+        content: Text('¿Deseas eliminar "${track.title}" del almacenamiento de tu celular?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
 
-class _DownloadedTracksSheetState extends State<_DownloadedTracksSheet> {
-  List<Track> _downloaded = [];
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
+    if (confirm == true) {
+      await downloadService.removeDownload(track.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('"${track.title}" eliminada de tus descargas')),
+        );
+      }
+    }
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    final tracks = await downloadService.getCachedTracks();
-    if (mounted) {
-      setState(() {
-        _downloaded = tracks;
-        _loading = false;
-      });
+  Future<void> _deleteAllDownloads(BuildContext context, List<Track> downloaded) async {
+    if (downloaded.isEmpty) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Eliminar TODAS las descargas'),
+        content: Text('¿Deseas borrar las ${downloaded.length} canciones descargadas de tu celular?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Eliminar todas'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await downloadService.clearAllDownloads();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Todas las descargas han sido eliminadas')),
+        );
+      }
     }
   }
 
@@ -1345,20 +1958,29 @@ class _DownloadedTracksSheetState extends State<_DownloadedTracksSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Descargadas (${_downloaded.length})'),
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(),
+    return AnimatedBuilder(
+      animation: downloadService,
+      builder: (context, _) {
+        final downloaded = downloadService.downloadedTracks;
+
+        return Scaffold(
+          appBar: AppBar(
+            title: Text('Descargadas (${downloaded.length})'),
+            automaticallyImplyLeading: false,
+            actions: [
+              if (downloaded.isNotEmpty)
+                IconButton(
+                  icon: const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent),
+                  tooltip: 'Borrar todas las descargas',
+                  onPressed: () => _deleteAllDownloads(context, downloaded),
+                ),
+              IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
           ),
-        ],
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _downloaded.isEmpty
+          body: downloaded.isEmpty
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
@@ -1369,7 +1991,7 @@ class _DownloadedTracksSheetState extends State<_DownloadedTracksSheet> {
                             size: 56, color: Colors.grey),
                         const SizedBox(height: 16),
                         Text(
-                          'No hay canciones descargadas',
+                          'No hay canciones descargadas en este perfil',
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),
@@ -1377,7 +1999,7 @@ class _DownloadedTracksSheetState extends State<_DownloadedTracksSheet> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Toca el botón de descarga en el reproductor para guardar canciones para escuchar sin conexión.',
+                          'Toca el botón de descarga en cualquier canción para escucharla sin conexión.',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -1388,47 +2010,64 @@ class _DownloadedTracksSheetState extends State<_DownloadedTracksSheet> {
                   ),
                 )
               : ListView.separated(
-                  itemCount: _downloaded.length,
+                  itemCount: downloaded.length,
                   separatorBuilder: (_, _) => const Divider(height: 1, indent: 64),
                   itemBuilder: (context, index) {
-                    final track = _downloaded[index];
-                    return ListTile(
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-                      leading: TrackCoverImage(
-                        coverUrl: widget.api.coverUrlForTrackObject(track),
-                        width: 44,
-                        height: 44,
-                        borderRadius: BorderRadius.circular(10),
+                    final track = downloaded[index];
+                    return Dismissible(
+                      key: ValueKey('downloaded_${track.id}_$index'),
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        color: const Color(0xFFFA233B),
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text('Eliminar descarga', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                            SizedBox(width: 8),
+                            Icon(Icons.delete_outline, color: Colors.white),
+                          ],
+                        ),
                       ),
-                      title: Text(
-                        track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text(
-                        track.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.download_done_rounded,
-                            color: Colors.green),
-                        tooltip: 'Eliminar descarga',
-                        onPressed: () async {
-                          await downloadService.removeDownload(track.id);
-                          await _load();
+                      confirmDismiss: (_) async {
+                        await _deleteSingleDownload(context, track);
+                        return false;
+                      },
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                        leading: TrackCoverImage(
+                          coverUrl: api.coverUrlForTrackObject(track),
+                          width: 44,
+                          height: 44,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        title: Text(
+                          track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          track.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                          tooltip: 'Eliminar esta descarga',
+                          onPressed: () => _deleteSingleDownload(context, track),
+                        ),
+                        onTap: () {
+                          playerController.playQueue(downloaded, initialIndex: index);
+                          Navigator.of(context).pop();
                         },
                       ),
-                      onTap: () {
-                        playerController.playQueue(_downloaded,
-                            initialIndex: index);
-                        Navigator.of(context).pop();
-                      },
                     );
                   },
                 ),
+        );
+      },
     );
   }
 }
@@ -1448,6 +2087,19 @@ class _ServerDialogState extends State<_ServerDialog> {
   String? _statusMessage;
   bool _statusIsError = false;
   bool _testing = false;
+  Future<Map<String, dynamic>>? _statsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStats();
+  }
+
+  void _loadStats() {
+    setState(() {
+      _statsFuture = widget.api.fetchStats();
+    });
+  }
 
   @override
   void dispose() {
@@ -1522,6 +2174,94 @@ class _ServerDialogState extends State<_ServerDialog> {
               ),
               keyboardType: TextInputType.url,
               autocorrect: false,
+            ),
+            FutureBuilder<Map<String, dynamic>>(
+              future: _statsFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  );
+                }
+                if (snapshot.hasData) {
+                  final stats = snapshot.data!;
+                  final usedGb = (stats['disk_used_gb'] ?? 0.0) as num;
+                  final freeGb = (stats['disk_free_gb'] ?? 0.0) as num;
+                  final totalGb = (stats['disk_total_gb'] ?? 0.0) as num;
+                  final estSongs = (stats['estimated_songs_remaining'] ?? 0) as num;
+                  final tracksCount = (stats['tracks'] ?? 0) as num;
+
+                  final usageRatio = totalGb > 0 ? (usedGb / totalGb).clamp(0.0, 1.0) : 0.0;
+
+                  return Container(
+                    margin: const EdgeInsets.only(top: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Capacidad del Servidor',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                            Text(
+                              '${usedGb.toStringAsFixed(1)} GB / ${totalGb.toStringAsFixed(1)} GB',
+                              style: const TextStyle(fontSize: 12, color: Colors.white70),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: usageRatio.toDouble(),
+                            minHeight: 6,
+                            backgroundColor: Colors.white10,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              usageRatio > 0.9 ? Colors.red : theme.colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            const Icon(Icons.storage_rounded, size: 16, color: Color(0xFFFA233B)),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Disco libre: ${freeGb.toStringAsFixed(1)} GB ($tracksCount guardadas)',
+                                style: const TextStyle(fontSize: 12, color: Colors.white),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            const Icon(Icons.music_note_rounded, size: 16, color: Colors.greenAccent),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Puedes guardar ~$estSongs canciones más',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.greenAccent),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                return const SizedBox.shrink();
+              },
             ),
             if (_statusMessage != null) ...[
               const SizedBox(height: 12),

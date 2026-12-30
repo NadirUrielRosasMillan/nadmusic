@@ -6,6 +6,7 @@ import '../../core/api.dart';
 import '../../core/config.dart';
 import '../../core/download_service.dart';
 import '../../core/metadata_store.dart';
+import '../../core/profile_service.dart';
 import '../../core/recent_service.dart';
 import '../../models/track.dart';
 import '../common/track_cover_image.dart';
@@ -113,6 +114,145 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
     }
   }
 
+  void _showProfileSwitcherDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AnimatedBuilder(
+        animation: profileService,
+        builder: (context, _) {
+          final current = profileService.currentProfile;
+          final isAdmin = profileService.isAdmin;
+
+          return AlertDialog(
+            title: Text(isAdmin ? 'Administrar Perfiles' : 'Mi Perfil'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    backgroundColor: isAdmin ? const Color(0xFFFA233B) : Colors.white24,
+                    child: Icon(
+                      isAdmin ? Icons.admin_panel_settings_rounded : Icons.person_rounded,
+                      color: Colors.white,
+                    ),
+                  ),
+                  title: Text(current.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(isAdmin ? 'Administrador Maestro' : 'Perfil Familiar'),
+                ),
+                const Divider(),
+                if (isAdmin) ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.add_circle_outline_rounded, color: Colors.greenAccent),
+                    title: const Text('Crear Nuevo Perfil Familiar'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      _showCreateProfileDialog();
+                    },
+                  ),
+                  const Divider(),
+                ],
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.logout_rounded, color: Color(0xFFFA233B)),
+                  title: const Text('Cerrar Sesión', style: TextStyle(color: Color(0xFFFA233B))),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    profileService.lockSession();
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cerrar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showCreateProfileDialog() {
+    final nameController = TextEditingController();
+    final pinController = TextEditingController(text: '0000');
+    String? errorText;
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setStateDialog) => AlertDialog(
+          title: const Text('Crear Nuevo Perfil Familiar'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre del perfil (ej. Hermana)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  autofocus: true,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pinController,
+                  keyboardType: TextInputType.number,
+                  maxLength: 4,
+                  decoration: InputDecoration(
+                    labelText: 'Asignar PIN de 4 dígitos',
+                    errorText: errorText,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFA233B)),
+              onPressed: () async {
+                final name = nameController.text.trim();
+                final pin = pinController.text.trim();
+                if (name.isEmpty) {
+                  setStateDialog(() => errorText = 'Ingresa un nombre');
+                  return;
+                }
+                if (pin.length != 4) {
+                  setStateDialog(() => errorText = 'El PIN debe ser de 4 dígitos');
+                  return;
+                }
+                await profileService.createProfile(
+                  name: name,
+                  pin: pin,
+                  avatarIconName: 'person',
+                );
+                if (context.mounted) {
+                  Navigator.of(context).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Perfil "$name" creado con éxito. PIN: $pin')),
+                  );
+                }
+              },
+              child: const Text('Crear Perfil'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -137,10 +277,29 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'Servidor',
-            onPressed: _openServerDialog,
-            icon: const Icon(Icons.dns_outlined),
+          AnimatedBuilder(
+            animation: profileService,
+            builder: (context, _) {
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Perfil (${profileService.currentProfile.name})',
+                    icon: Icon(
+                      profileService.isAdmin ? Icons.account_circle : Icons.account_circle_outlined,
+                      color: profileService.isAdmin ? Colors.white : const Color(0xFFFA233B),
+                    ),
+                    onPressed: _showProfileSwitcherDialog,
+                  ),
+                  if (profileService.isAdmin)
+                    IconButton(
+                      tooltip: 'Servidor',
+                      onPressed: _openServerDialog,
+                      icon: const Icon(Icons.dns_outlined),
+                    ),
+                ],
+              );
+            },
           ),
           IconButton(
             tooltip: 'Recargar',

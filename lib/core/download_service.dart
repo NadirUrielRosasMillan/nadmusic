@@ -4,91 +4,156 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/track.dart';
 import 'config.dart';
+import 'profile_service.dart';
 
-class DownloadService {
+class DownloadService extends ChangeNotifier {
   DownloadService();
 
-  static const String _downloadedTracksKey = 'nadmusic_downloaded_track_objects_v2';
-  static const String _cachedTrackObjectsKey = 'nadmusic_cached_track_objects_v1';
+  final Map<String, Map<int, Track>> _profileDownloads = {};
 
-  final Map<int, Track> _downloadedTracks = {};
-  bool _initialized = false;
+  String get _currentKey => 'nadmusic_downloads_${profileService.currentProfile.id}';
 
-  Future<void> init() async {
-    if (_initialized) return;
+  Map<int, Track> get _activeMap {
+    final key = _currentKey;
+    if (!_profileDownloads.containsKey(key)) {
+      _loadProfileDownloads(key);
+      return {};
+    }
+    return _profileDownloads[key]!;
+  }
+
+  bool isDownloaded(int trackId) => _activeMap.containsKey(trackId);
+
+  List<Track> get downloadedTracks => _activeMap.values.toList();
+
+  Future<void> _loadProfileDownloads(String key) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final jsonStr = prefs.getString(_downloadedTracksKey);
+      final jsonStr = prefs.getString(key);
+      final map = <int, Track>{};
       if (jsonStr != null && jsonStr.isNotEmpty) {
         final list = jsonDecode(jsonStr) as List<dynamic>;
         for (final item in list) {
           final track = Track.fromJson(item as Map<String, dynamic>);
-          _downloadedTracks[track.id] = track;
+          map[track.id] = track;
         }
       }
+      _profileDownloads[key] = map;
+      notifyListeners();
     } catch (_) {}
-    _initialized = true;
   }
 
-  bool isDownloaded(int trackId) => _downloadedTracks.containsKey(trackId);
-
-  List<Track> get downloadedTracks => _downloadedTracks.values.toList();
+  Future<void> init() async {
+    await _loadProfileDownloads(_currentKey);
+  }
 
   Future<void> cacheTracks(List<Track> tracks) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final jsonList = tracks.map((t) => t.toJson()).toList();
-      await prefs.setString(_cachedTrackObjectsKey, jsonEncode(jsonList));
+      await prefs.setString('nadmusic_cached_track_objects_v1', jsonEncode(jsonList));
     } catch (_) {}
   }
 
   Future<List<Track>> getCachedTracks() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final str = prefs.getString(_cachedTrackObjectsKey);
-      if (str != null && str.isNotEmpty) {
-        final list = jsonDecode(str) as List<dynamic>;
-        return list.map((e) => Track.fromJson(e as Map<String, dynamic>)).toList();
-      }
-    } catch (_) {}
-    return const [];
+    return downloadedTracks;
   }
 
-  Future<void> downloadTrack(Track track, {ServerConfig? config}) async {
-    await init();
-    if (kIsWeb) {
-      _downloadedTracks[track.id] = track;
-      await _saveToPrefs();
-      return;
-    }
-
+  Future<String?> getLocalAudioPath(Track track, {ServerConfig? config}) async {
+    if (!isDownloaded(track.id)) return null;
     final cfg = config ?? serverConfig;
     final streamUrl = '${cfg.baseUrl}/api/v1/tracks/${track.id}/stream';
+    try {
+      final fileInfo = await DefaultCacheManager().getFileFromCache(streamUrl);
+      if (fileInfo != null && fileInfo.file.existsSync()) {
+        return fileInfo.file.path;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<String?> getLocalCoverPath(Track track, {ServerConfig? config}) async {
+    if (!isDownloaded(track.id)) return null;
+    final cfg = config ?? serverConfig;
     final coverUrl = track.coverUrl != null && track.coverUrl!.isNotEmpty
         ? (track.coverUrl!.startsWith('http') ? track.coverUrl! : '${cfg.baseUrl}${track.coverUrl}')
         : '${cfg.baseUrl}/api/v1/tracks/${track.id}/cover';
-
     try {
+      final fileInfo = await DefaultCacheManager().getFileFromCache(coverUrl);
+      if (fileInfo != null && fileInfo.file.existsSync()) {
+        return fileInfo.file.path;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> downloadTrack(Track track, {ServerConfig? config}) async {
+    final key = _currentKey;
+    final map = _profileDownloads.putIfAbsent(key, () => {});
+
+    if (!kIsWeb) {
+      final cfg = config ?? serverConfig;
+      final streamUrl = '${cfg.baseUrl}/api/v1/tracks/${track.id}/stream';
+      final coverUrl = track.coverUrl != null && track.coverUrl!.isNotEmpty
+          ? (track.coverUrl!.startsWith('http') ? track.coverUrl! : '${cfg.baseUrl}${track.coverUrl}')
+          : '${cfg.baseUrl}/api/v1/tracks/${track.id}/cover';
+
       await DefaultCacheManager().downloadFile(streamUrl);
       await DefaultCacheManager().downloadFile(coverUrl);
-      _downloadedTracks[track.id] = track;
-      await _saveToPrefs();
-    } catch (e) {
-      rethrow;
     }
+
+    map[track.id] = track;
+    notifyListeners();
+    await _saveProfileDownloads(key, map);
   }
 
   Future<void> removeDownload(int trackId) async {
-    await init();
-    _downloadedTracks.remove(trackId);
-    await _saveToPrefs();
+    final key = _currentKey;
+    final map = _profileDownloads.putIfAbsent(key, () => {});
+    if (map.containsKey(trackId)) {
+      final track = map.remove(trackId);
+      if (track != null && !kIsWeb) {
+        try {
+          final cfg = serverConfig;
+          final streamUrl = '${cfg.baseUrl}/api/v1/tracks/${track.id}/stream';
+          final coverUrl = track.coverUrl != null && track.coverUrl!.isNotEmpty
+              ? (track.coverUrl!.startsWith('http') ? track.coverUrl! : '${cfg.baseUrl}${track.coverUrl}')
+              : '${cfg.baseUrl}/api/v1/tracks/${track.id}/cover';
+          await DefaultCacheManager().removeFile(streamUrl);
+          await DefaultCacheManager().removeFile(coverUrl);
+        } catch (_) {}
+      }
+      notifyListeners();
+      await _saveProfileDownloads(key, map);
+    }
   }
 
-  Future<void> _saveToPrefs() async {
+  Future<void> clearAllDownloads() async {
+    final key = _currentKey;
+    final map = _profileDownloads.putIfAbsent(key, () => {});
+    for (final track in map.values) {
+      if (!kIsWeb) {
+        try {
+          final cfg = serverConfig;
+          final streamUrl = '${cfg.baseUrl}/api/v1/tracks/${track.id}/stream';
+          final coverUrl = track.coverUrl != null && track.coverUrl!.isNotEmpty
+              ? (track.coverUrl!.startsWith('http') ? track.coverUrl! : '${cfg.baseUrl}${track.coverUrl}')
+              : '${cfg.baseUrl}/api/v1/tracks/${track.id}/cover';
+          await DefaultCacheManager().removeFile(streamUrl);
+          await DefaultCacheManager().removeFile(coverUrl);
+        } catch (_) {}
+      }
+    }
+    map.clear();
+    notifyListeners();
+    await _saveProfileDownloads(key, map);
+  }
+
+  Future<void> _saveProfileDownloads(String key, Map<int, Track> map) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final jsonList = _downloadedTracks.values.map((t) => t.toJson()).toList();
-      await prefs.setString(_downloadedTracksKey, jsonEncode(jsonList));
+      final jsonList = map.values.map((t) => t.toJson()).toList();
+      await prefs.setString(key, jsonEncode(jsonList));
     } catch (_) {}
   }
 }

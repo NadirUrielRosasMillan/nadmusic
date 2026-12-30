@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../models/track.dart';
 import '../models/youtube_result.dart';
 import 'config.dart';
+import 'profile_service.dart';
 
 class ApiException implements Exception {
   ApiException(this.message);
@@ -45,14 +46,17 @@ class MusicApi {
 
   Future<List<Track>> fetchTracks({
     String? search,
+    String? profileId,
     int limit = 5000,
     int offset = 0,
   }) async {
+    final activeProfile = profileId ?? profileService.currentProfile.id;
     final uri = Uri.parse('${_config.baseUrl}/api/v1/tracks').replace(
       queryParameters: <String, String>{
         'limit': '$limit',
         'offset': '$offset',
         'sort': 'artist',
+        'profile_id': activeProfile,
         if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
       },
     );
@@ -92,9 +96,9 @@ class MusicApi {
     return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
   }
 
-  Future<void> resetLibrary() async {
-    final uri = Uri.parse('${_config.baseUrl}/api/v1/reset');
-    await _sendJson(() => _client.post(uri), const Duration(seconds: 15));
+  Future<Map<String, dynamic>> fetchStats() async {
+    final uri = Uri.parse('${_config.baseUrl}/api/v1/stats');
+    return await _sendJson(() => _client.get(uri), const Duration(seconds: 10));
   }
 
   Future<Track> fetchTrack(int trackId) async {
@@ -116,13 +120,14 @@ class MusicApi {
   }
 
   /// Pide al servidor que descargue el audio del video y lo agregue a la biblioteca.
-  Future<ImportJob> importFromYoutube(String videoId, {String? title}) async {
+  Future<ImportJob> importFromYoutube(String videoId, {String? title, String? profileId}) async {
     final uri = Uri.parse('${_config.baseUrl}/api/v1/youtube/import');
+    final activeProfile = profileId ?? profileService.currentProfile.id;
     final body = await _sendJson(
       () => _client.post(
         uri,
         headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({'video_id': videoId, 'title': title}),
+        body: jsonEncode({'video_id': videoId, 'title': title, 'profile_id': activeProfile}),
       ),
       const Duration(seconds: 15),
     );
@@ -130,13 +135,14 @@ class MusicApi {
   }
 
   /// Pide al servidor que descargue una playlist o álbum completo de YouTube.
-  Future<ImportJob> importPlaylistFromYoutube(String playlistId, {String? title}) async {
+  Future<ImportJob> importPlaylistFromYoutube(String playlistId, {String? title, String? profileId}) async {
     final uri = Uri.parse('${_config.baseUrl}/api/v1/youtube/import-playlist');
+    final activeProfile = profileId ?? profileService.currentProfile.id;
     final body = await _sendJson(
       () => _client.post(
         uri,
         headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({'playlist_id': playlistId, 'title': title}),
+        body: jsonEncode({'playlist_id': playlistId, 'title': title, 'profile_id': activeProfile}),
       ),
       const Duration(seconds: 30),
     );
@@ -149,9 +155,12 @@ class MusicApi {
     return ImportJob.fromJson(body);
   }
 
+  /// Borra la canción (archivo y registro) del servidor y avisa a las
+  /// pantallas que muestran la biblioteca para que se recarguen.
   Future<void> deleteTrackFromServer(int trackId) async {
     final uri = Uri.parse('${_config.baseUrl}/api/v1/tracks/$trackId');
     await _sendJson(() => _client.delete(uri), const Duration(seconds: 15));
+    notifyLibraryChanged();
   }
 
   Future<Map<String, dynamic>> _sendJson(
@@ -195,3 +204,9 @@ class MusicApi {
 }
 
 final MusicApi defaultMusicApi = MusicApi();
+
+/// Se incrementa cada vez que la biblioteca del servidor cambia (canción
+/// eliminada o importada) para que las pantallas se recarguen solas.
+final ValueNotifier<int> libraryChanges = ValueNotifier<int>(0);
+
+void notifyLibraryChanged() => libraryChanges.value++;

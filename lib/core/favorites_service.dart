@@ -1,37 +1,55 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'profile_service.dart';
 
 class FavoritesService extends ChangeNotifier {
-  static const String _favKey = 'nadmusic_favorites_set_v1';
-  final Set<int> _favoriteTrackIds = {};
-  bool _initialized = false;
+  final Map<String, Set<int>> _profileFavorites = {};
 
-  Set<int> get favoriteTrackIds => Set.unmodifiable(_favoriteTrackIds);
+  String get _currentKey => 'nadmusic_favorites_${profileService.currentProfile.id}';
 
-  Future<void> init() async {
-    if (_initialized) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final list = prefs.getStringList(_favKey) ?? [];
-      _favoriteTrackIds.addAll(list.map((e) => int.tryParse(e) ?? -1).where((id) => id > 0));
-    } catch (_) {}
-    _initialized = true;
-    notifyListeners();
+  Set<int> get favoriteTrackIds {
+    final key = _currentKey;
+    if (!_profileFavorites.containsKey(key)) {
+      _loadProfileFavorites(key);
+      return const {};
+    }
+    return Set.unmodifiable(_profileFavorites[key]!);
   }
 
-  bool isFavorite(int trackId) => _favoriteTrackIds.contains(trackId);
+  Future<void> _loadProfileFavorites(String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(key) ?? [];
+      final set = list.map((e) => int.tryParse(e) ?? -1).where((id) => id > 0).toSet();
+      _profileFavorites[key] = set;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> init() async {
+    await _loadProfileFavorites(_currentKey);
+  }
+
+  bool isFavorite(int trackId) {
+    return favoriteTrackIds.contains(trackId);
+  }
+
+  Future<void> removeFavorite(int trackId) async {
+    if (isFavorite(trackId)) await toggleFavorite(trackId);
+  }
 
   Future<void> toggleFavorite(int trackId) async {
-    await init();
-    if (_favoriteTrackIds.contains(trackId)) {
-      _favoriteTrackIds.remove(trackId);
+    final key = _currentKey;
+    final set = _profileFavorites.putIfAbsent(key, () => {});
+    if (set.contains(trackId)) {
+      set.remove(trackId);
     } else {
-      _favoriteTrackIds.add(trackId);
+      set.add(trackId);
     }
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_favKey, _favoriteTrackIds.map((e) => e.toString()).toList());
+      await prefs.setStringList(key, set.map((e) => e.toString()).toList());
     } catch (_) {}
   }
 }
