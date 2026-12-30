@@ -50,7 +50,7 @@ jobs:
 
   build_ios:
     name: Build IPA (iOS - Unsigned for Sideloadly)
-    runs-on: macos-latest
+    runs-on: macos-14
 
     steps:
       - name: Checkout repository
