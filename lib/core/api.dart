@@ -101,6 +101,42 @@ class MusicApi {
     return await _sendJson(() => _client.get(uri), const Duration(seconds: 10));
   }
 
+  Future<List<Map<String, dynamic>>> fetchProfiles() async {
+    final uri = Uri.parse('${_config.baseUrl}/api/v1/profiles');
+    final body = await _sendJson(() => _client.get(uri), const Duration(seconds: 10));
+    final items = body['items'] as List<dynamic>? ?? const <dynamic>[];
+    return items.map((e) => e as Map<String, dynamic>).toList();
+  }
+
+  Future<void> saveProfileOnServer({
+    String? id,
+    required String name,
+    required String pin,
+    required String avatarIconName,
+    required bool isAdmin,
+  }) async {
+    final uri = Uri.parse('${_config.baseUrl}/api/v1/profiles');
+    await _sendJson(
+      () => _client.post(
+        uri,
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          if (id != null) 'id': id,
+          'name': name,
+          'pin': pin,
+          'avatar_icon': avatarIconName,
+          'is_admin': isAdmin,
+        }),
+      ),
+      const Duration(seconds: 10),
+    );
+  }
+
+  Future<void> deleteProfileOnServer(String profileId) async {
+    final uri = Uri.parse('${_config.baseUrl}/api/v1/profiles/$profileId');
+    await _sendJson(() => _client.delete(uri), const Duration(seconds: 10));
+  }
+
   Future<Track> fetchTrack(int trackId) async {
     final uri = Uri.parse('${_config.baseUrl}/api/v1/tracks/$trackId');
     final body = await _sendJson(() => _client.get(uri), const Duration(seconds: 10));

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'api.dart';
 
 class UserProfile {
   const UserProfile({
@@ -47,15 +48,7 @@ class ProfileService extends ChangeNotifier {
     isAdmin: true,
   );
 
-  static const UserProfile defaultSister = UserProfile(
-    id: 'hermana',
-    name: 'Hermana',
-    pin: '0000',
-    avatarIconName: 'girl',
-    isAdmin: false,
-  );
-
-  final List<UserProfile> _profiles = [defaultAdmin, defaultSister];
+  final List<UserProfile> _profiles = [defaultAdmin];
   UserProfile _currentProfile = defaultAdmin;
   bool _isSessionUnlocked = false;
 
@@ -81,6 +74,30 @@ class ProfileService extends ChangeNotifier {
       _isSessionUnlocked = prefs.getBool(_sessionUnlockedKey) ?? false;
     } catch (_) {}
     notifyListeners();
+  }
+
+  Future<void> syncWithServer(MusicApi api) async {
+    try {
+      final remoteList = await api.fetchProfiles();
+      if (remoteList.isNotEmpty) {
+        _profiles.clear();
+        for (final item in remoteList) {
+          _profiles.add(UserProfile(
+            id: item['id'] as String? ?? 'user_${DateTime.now().millisecondsSinceEpoch}',
+            name: item['name'] as String? ?? 'Perfil',
+            pin: item['pin'] as String? ?? '0000',
+            avatarIconName: item['avatar_icon'] as String? ?? 'person',
+            isAdmin: (item['is_admin'] == 1 || item['is_admin'] == true),
+          ));
+        }
+        if (_profiles.isNotEmpty) {
+          final found = _profiles.firstWhere((p) => p.id == _currentProfile.id, orElse: () => _profiles.first);
+          _currentProfile = found;
+        }
+        notifyListeners();
+        await _saveProfiles();
+      }
+    } catch (_) {}
   }
 
   bool verifyPin(UserProfile profile, String enteredPin) {
@@ -139,6 +156,15 @@ class ProfileService extends ChangeNotifier {
       }
       await _saveProfiles();
       notifyListeners();
+      try {
+        await defaultMusicApi.saveProfileOnServer(
+          id: updated.id,
+          name: updated.name,
+          pin: updated.pin,
+          avatarIconName: updated.avatarIconName,
+          isAdmin: updated.isAdmin,
+        );
+      } catch (_) {}
     }
   }
 
@@ -158,6 +184,15 @@ class ProfileService extends ChangeNotifier {
     _profiles.add(profile);
     await _saveProfiles();
     notifyListeners();
+    try {
+      await defaultMusicApi.saveProfileOnServer(
+        id: profile.id,
+        name: profile.name,
+        pin: profile.pin,
+        avatarIconName: profile.avatarIconName,
+        isAdmin: profile.isAdmin,
+      );
+    } catch (_) {}
   }
 
   Future<void> deleteProfile(String profileId) async {
@@ -169,6 +204,9 @@ class ProfileService extends ChangeNotifier {
     }
     await _saveProfiles();
     notifyListeners();
+    try {
+      await defaultMusicApi.deleteProfileOnServer(profileId);
+    } catch (_) {}
   }
 
   Future<void> _saveProfiles() async {

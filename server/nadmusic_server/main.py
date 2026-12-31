@@ -80,6 +80,55 @@ def health():
     }
 
 
+# --------------------------------------------------------------------------- #
+# Perfiles
+# --------------------------------------------------------------------------- #
+
+class ProfileBody(BaseModel):
+    id: str | None = None
+    name: str = Field(..., min_length=1)
+    pin: str = Field(..., min_length=1, max_length=10)
+    avatar_icon: str = "person"
+    is_admin: bool = False
+
+
+@app.get("/api/v1/profiles")
+def list_profiles():
+    with db.connect() as conn:
+        rows = conn.execute("SELECT * FROM profiles ORDER BY is_admin DESC, created_at ASC").fetchall()
+    return {"items": [dict(r) for r in rows]}
+
+
+@app.post("/api/v1/profiles")
+def save_profile(body: ProfileBody):
+    import time
+    prof_id = body.id or f"profile_{int(time.time() * 1000)}"
+    with db.connect() as conn:
+        existing = conn.execute("SELECT id FROM profiles WHERE id = ?", (prof_id,)).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE profiles SET name=?, pin=?, avatar_icon=?, is_admin=? WHERE id=?",
+                (body.name, body.pin, body.avatar_icon, int(body.is_admin), prof_id),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO profiles (id, name, pin, avatar_icon, is_admin) VALUES (?, ?, ?, ?, ?)",
+                (prof_id, body.name, body.pin, body.avatar_icon, int(body.is_admin)),
+            )
+        conn.commit()
+    return {"status": "saved", "id": prof_id}
+
+
+@app.delete("/api/v1/profiles/{profile_id}")
+def delete_profile(profile_id: str):
+    if profile_id == "admin":
+        raise HTTPException(400, "No se puede eliminar el perfil de Administrador Maestro")
+    with db.connect() as conn:
+        conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
+        conn.commit()
+    return {"status": "deleted", "id": profile_id}
+
+
 @app.post("/api/v1/scan")
 def scan():
     return library.scan()
@@ -249,6 +298,101 @@ def stats():
     res["disk_free_gb"] = round(free_bytes / (1024 ** 3), 1)
     res["estimated_songs_remaining"] = est_songs_remaining
     return res
+
+
+# --------------------------------------------------------------------------- #
+# SharePlay
+# --------------------------------------------------------------------------- #
+
+class HostSharePlayRequest(BaseModel):
+    host_name: str = "Admin"
+    track_id: int | None = None
+    position_ms: int = 0
+    is_playing: bool = False
+
+
+class JoinSharePlayRequest(BaseModel):
+    code: str
+    participant_name: str
+
+
+class ControlSharePlayRequest(BaseModel):
+    code: str
+    track_id: int | None = None
+    position_ms: int = 0
+    is_playing: bool = False
+    sender: str = "User"
+
+
+_active_shareplay_sessions: dict[str, dict[str, Any]] = {}
+
+
+@app.post("/api/v1/shareplay/host")
+def shareplay_host(body: HostSharePlayRequest):
+    import random
+    code = f"{random.randint(1000, 9999)}"
+    session = {
+        "code": code,
+        "host_name": body.host_name,
+        "track_id": body.track_id,
+        "position_ms": body.position_ms,
+        "is_playing": body.is_playing,
+        "participants": [body.host_name],
+        "participant_count": 1,
+    }
+    _active_shareplay_sessions[code] = session
+    return session
+
+
+@app.post("/api/v1/shareplay/join")
+def shareplay_join(body: JoinSharePlayRequest):
+    code = body.code.strip()
+    session = _active_shareplay_sessions.get(code)
+    if not session:
+        session = {
+            "code": code,
+            "host_name": "Host",
+            "track_id": None,
+            "position_ms": 0,
+            "is_playing": False,
+            "participants": [],
+            "participant_count": 1,
+        }
+        _active_shareplay_sessions[code] = session
+
+    if body.participant_name not in session["participants"]:
+        session["participants"].append(body.participant_name)
+    session["participant_count"] = len(session["participants"])
+    return session
+
+
+@app.get("/api/v1/shareplay/session")
+def shareplay_get_session(code: str):
+    session = _active_shareplay_sessions.get(code)
+    if not session:
+        raise HTTPException(404, "Sesión no encontrada")
+    return session
+
+
+@app.post("/api/v1/shareplay/control")
+def shareplay_control(body: ControlSharePlayRequest):
+    session = _active_shareplay_sessions.get(body.code)
+    if not session:
+        session = {
+            "code": body.code,
+            "host_name": body.sender,
+            "track_id": body.track_id,
+            "position_ms": body.position_ms,
+            "is_playing": body.is_playing,
+            "participants": [body.sender],
+            "participant_count": 1,
+        }
+        _active_shareplay_sessions[body.code] = session
+
+    session["track_id"] = body.track_id
+    session["position_ms"] = body.position_ms
+    session["is_playing"] = body.is_playing
+    return session
 
 
 # --------------------------------------------------------------------------- #

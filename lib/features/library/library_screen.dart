@@ -93,6 +93,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<List<Track>> _fetchAndResolve({String? search}) async {
     try {
+      profileService.syncWithServer(_api);
       final tracks = await _api.fetchTracks(search: search);
       if (widget.api == null && tracks.isNotEmpty) {
         trackMetadataStore.resolveTracksInBackground(tracks);

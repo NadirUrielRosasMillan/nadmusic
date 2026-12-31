@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:palette_generator/palette_generator.dart';
@@ -7,6 +8,8 @@ import '../../core/api.dart';
 import '../../core/favorites_service.dart';
 import '../../core/lyrics_service.dart';
 import '../../core/metadata_store.dart';
+import '../../core/profile_service.dart';
+import '../../core/shareplay_service.dart';
 import '../../models/track.dart';
 import '../common/track_cover_image.dart';
 import 'player_controller.dart';
@@ -104,6 +107,214 @@ class _PlayerSheetState extends State<PlayerSheet> {
     } catch (_) {
       if (mounted) setState(() => _loadingLyrics = false);
     }
+  }
+
+  void _showSharePlayDialog(BuildContext context, Track track) {
+    final codeController = TextEditingController();
+    String? errorText;
+    bool discoverable = true;
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setStateDialog) => AnimatedBuilder(
+          animation: sharePlayService,
+          builder: (context, _) {
+            final active = sharePlayService.isActive;
+            final session = sharePlayService.activeSession;
+
+            return AlertDialog(
+              backgroundColor: const Color(0xFF222226),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              title: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.sensors_rounded, color: Colors.white, size: 22),
+                  SizedBox(width: 8),
+                  Text(
+                    'SharePlay',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
+                  ),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Profile Bar (Image 1 Style)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 14,
+                            backgroundColor: profileService.isAdmin ? const Color(0xFFFA233B) : Colors.white24,
+                            child: Icon(
+                              profileService.isAdmin ? Icons.admin_panel_settings : Icons.person,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              profileService.currentProfile.name,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    if (active && session != null) ...[
+                      // SharePlay QR Code & Info Box (Image 1 Style)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Scan the QR Code to join automatically. No Apple Music subscription required.',
+                              style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          // QR Code Container
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.qr_code_2_rounded, size: 68, color: Colors.black),
+                                const SizedBox(height: 2),
+                                Text(
+                                  session.code,
+                                  style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      // Discoverable Switch Row (Image 1 Style)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Discoverable by Nearby Contacts',
+                            style: TextStyle(color: Colors.white70, fontSize: 12),
+                          ),
+                          CupertinoSwitch(
+                            value: discoverable,
+                            activeTrackColor: const Color(0xFF34C759),
+                            onChanged: (val) {
+                              setStateDialog(() => discoverable = val);
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.redAccent,
+                          side: const BorderSide(color: Colors.redAccent),
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                        ),
+                        onPressed: () {
+                          sharePlayService.leaveSession();
+                          Navigator.of(context).pop();
+                        },
+                        icon: const Icon(Icons.exit_to_app_rounded, size: 18),
+                        label: const Text('Finalizar SharePlay'),
+                      ),
+                    ] else ...[
+                      // Start SharePlay & Join Options
+                      const Text(
+                        'Comparte la música en tiempo real con tus amigos. Escuchen juntos, agreguen temas y controlen la reproducción:',
+                        style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFFA233B),
+                          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () async {
+                          await sharePlayService.hostSession(
+                            track.id,
+                            playerController.position.inMilliseconds,
+                            playerController.isPlaying,
+                          );
+                        },
+                        icon: const Icon(Icons.sensors_rounded, size: 18),
+                        label: const Text('Iniciar Sesión SharePlay', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      const SizedBox(height: 16),
+                      const Divider(color: Colors.white12),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: codeController,
+                        keyboardType: TextInputType.number,
+                        maxLength: 4,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: InputDecoration(
+                          hintText: 'Ingresar código corto (ej. 8392)',
+                          errorText: errorText,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () async {
+                          final code = codeController.text.trim();
+                          if (code.isEmpty) {
+                            setStateDialog(() => errorText = 'Ingresa el código');
+                            return;
+                          }
+                          final success = await sharePlayService.joinSession(code);
+                          if (success && context.mounted) {
+                            Navigator.of(context).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('¡Unido con éxito a la sesión $code!')),
+                            );
+                          } else {
+                            setStateDialog(() => errorText = 'Sesión no encontrada');
+                          }
+                        },
+                        icon: const Icon(Icons.login_rounded, size: 18),
+                        label: const Text('Unirme a Sesión'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cerrar', style: TextStyle(color: Colors.white60)),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 
   int _findActiveLineIndex(List<LrcLine> lines, Duration position) {
@@ -479,12 +690,13 @@ class _PlayerSheetState extends State<PlayerSheet> {
             ],
           ),
 
-          // Bottom Action Toolbar: Lyrics (💬), Sync (🔄), and Queue (≡) Toggle Buttons
+          // Bottom Action Toolbar (Apple Music iOS 18 Capsule Dock Style - Image 1)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
+                // Lyrics Toggle (💬)
                 IconButton(
                   tooltip: 'Ver Letra',
                   icon: Icon(
@@ -496,8 +708,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
                     setState(() => _showQueue = false);
                   },
                 ),
-                if (!_showQueue && _userScrolled && _findActiveLineIndex(_lyrics?.lines ?? [], position) >= 0) ...[
-                  const SizedBox(width: 24),
+                if (!_showQueue && _userScrolled && _findActiveLineIndex(_lyrics?.lines ?? [], position) >= 0)
                   IconButton(
                     tooltip: 'Volver a letra en vivo',
                     icon: const Icon(
@@ -512,8 +723,33 @@ class _PlayerSheetState extends State<PlayerSheet> {
                       });
                     },
                   ),
-                ],
-                const SizedBox(width: 24),
+
+                // SharePlay Button (Clean Pill Style)
+                AnimatedBuilder(
+                  animation: sharePlayService,
+                  builder: (context, _) {
+                    final active = sharePlayService.isActive;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => _showSharePlayDialog(context, track),
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: active ? const Color(0xFFFA233B) : Colors.white.withValues(alpha: 0.15),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.20), width: 0.8),
+                        ),
+                        child: const Icon(
+                          Icons.sensors_rounded,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
+                // Queue Toggle (≡)
                 IconButton(
                   tooltip: 'A continuación',
                   icon: Icon(

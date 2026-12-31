@@ -49,6 +49,7 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
 
   Future<List<Track>> _fetchAndResolve() async {
     try {
+      profileService.syncWithServer(_api);
       final tracks = await _api.fetchTracks();
       if (widget.api == null && tracks.isNotEmpty) {
         trackMetadataStore.resolveTracksInBackground(tracks);

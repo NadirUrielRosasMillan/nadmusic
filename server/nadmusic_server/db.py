@@ -24,9 +24,19 @@ CREATE TABLE IF NOT EXISTS tracks (
     source      TEXT,
     source_id   TEXT,
     mtime       REAL,
+    profile_id  TEXT    DEFAULT 'admin',
     added_at    TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_source ON tracks(source, source_id);
+
+CREATE TABLE IF NOT EXISTS profiles (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    pin         TEXT NOT NULL,
+    avatar_icon TEXT NOT NULL DEFAULT 'person',
+    is_admin    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
@@ -55,3 +65,13 @@ def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         conn.executescript(SCHEMA)
+        try:
+            conn.execute("ALTER TABLE tracks ADD COLUMN profile_id TEXT DEFAULT 'admin'")
+        except Exception:
+            pass
+        row = conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
+        if row == 0:
+            conn.execute(
+                "INSERT INTO profiles (id, name, pin, avatar_icon, is_admin) VALUES (?, ?, ?, ?, ?)",
+                ("admin", "Nadir (Admin)", "1234", "admin", 1),
+            )
