@@ -12,6 +12,7 @@ import '../../models/track.dart';
 import '../common/track_cover_image.dart';
 import '../library/library_screen.dart';
 import '../player/player_controller.dart';
+import '../profile/profile_view_sheet.dart';
 
 class _AlbumItem {
   const _AlbumItem({
@@ -236,6 +237,7 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
                 }
                 await profileService.createProfile(
                   name: name,
+                  username: '@${name.toLowerCase().replaceAll(" ", "")}',
                   pin: pin,
                   avatarIconName: 'person',
                 );
@@ -254,43 +256,76 @@ class _ListenNowScreenState extends State<ListenNowScreen> {
     );
   }
 
+  Widget _buildGreetingTitle() {
+    final current = profileService.currentProfile;
+    final hour = DateTime.now().hour;
+    String salutation = '¡Hola';
+    if (hour >= 5 && hour < 12) {
+      salutation = '¡Buenos días';
+    } else if (hour >= 12 && hour < 19) {
+      salutation = '¡Buenas tardes';
+    } else {
+      salutation = '¡Buenas noches';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '$salutation, ${current.name}!',
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+            fontSize: 20,
+          ),
+        ),
+        Text(
+          current.displayUsername,
+          style: const TextStyle(
+            color: Colors.white54,
+            fontSize: 12,
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset(
-                'assets/images/logo.png',
-                width: 32,
-                height: 32,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const Icon(Icons.music_note),
-              ),
-            ),
-            const SizedBox(width: 10),
-            const Text('NadMusic'),
-          ],
+        title: AnimatedBuilder(
+          animation: profileService,
+          builder: (context, _) => _buildGreetingTitle(),
         ),
         actions: [
           AnimatedBuilder(
             animation: profileService,
             builder: (context, _) {
+              final current = profileService.currentProfile;
               return Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    tooltip: 'Perfil (${profileService.currentProfile.name})',
-                    icon: Icon(
-                      profileService.isAdmin ? Icons.account_circle : Icons.account_circle_outlined,
-                      color: profileService.isAdmin ? Colors.white : const Color(0xFFFA233B),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () {
+                      openAnimatedSheet(context, const ProfileViewSheet());
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: CircleAvatar(
+                        radius: 18,
+                        backgroundColor: current.isAdmin ? const Color(0xFFFA233B) : Colors.white24,
+                        child: Icon(
+                          current.isAdmin ? Icons.admin_panel_settings_rounded : Icons.person_rounded,
+                          size: 20,
+                          color: Colors.white,
+                        ),
+                      ),
                     ),
-                    onPressed: _showProfileSwitcherDialog,
                   ),
                   if (profileService.isAdmin)
                     IconButton(

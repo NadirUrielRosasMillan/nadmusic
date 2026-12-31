@@ -140,6 +140,7 @@ class _ProfilePickerScreenState extends State<ProfilePickerScreen> {
                 }
                 await profileService.createProfile(
                   name: name,
+                  username: '@${name.toLowerCase().replaceAll(" ", "")}',
                   pin: pin,
                   avatarIconName: 'person',
                 );

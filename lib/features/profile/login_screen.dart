@@ -122,7 +122,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           style: const TextStyle(color: Colors.white),
                           decoration: InputDecoration(
                             labelText: 'Usuario / Perfil',
-                            hintText: 'Ej. Nadir o Hermana',
+                            hintText: '',
                             prefixIcon: const Icon(Icons.person_outline_rounded, color: Colors.white70),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),

@@ -213,7 +213,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ListTile(
+                    ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: CircleAvatar(
                       backgroundColor: isAdmin ? const Color(0xFFFA233B) : Colors.white24,
@@ -436,6 +436,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 }
                 await profileService.createProfile(
                   name: name,
+                  username: '@${name.toLowerCase().replaceAll(" ", "")}',
                   pin: pin,
                   avatarIconName: 'person',
                 );
