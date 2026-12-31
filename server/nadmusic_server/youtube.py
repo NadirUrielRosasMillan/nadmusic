@@ -148,6 +148,7 @@ class ImportJob:
     status: str = "queued"  # queued | downloading | processing | done | error
     progress: float = 0.0
     track_id: int | None = None
+    profile_id: str = "admin"
     error: str | None = None
     created_at: float = field(default_factory=time.time)
 
@@ -260,7 +261,7 @@ def download_audio(job: ImportJob) -> int:
     job.title = info.get("title") or job.title
     path = _final_path(info, out_dir, job.video_id)
     _apply_tags(path, info)
-    return library.upsert_file(path, source="youtube", source_id=job.video_id)
+    return library.upsert_file(path, source="youtube", source_id=job.video_id, profile_id=job.profile_id)
 
 
 class JobManager:
@@ -286,7 +287,7 @@ class JobManager:
         with self._lock:
             return sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)
 
-    def submit(self, video_id: str, title: str | None = None) -> ImportJob:
+    def submit(self, video_id: str, title: str | None = None, profile_id: str = "admin") -> ImportJob:
         if not VIDEO_ID_RE.match(video_id):
             raise ValueError("video_id inválido")
 
@@ -294,7 +295,7 @@ class JobManager:
         if active:
             return active
 
-        job = ImportJob(id=uuid.uuid4().hex, video_id=video_id, title=title)
+        job = ImportJob(id=uuid.uuid4().hex, video_id=video_id, title=title, profile_id=profile_id)
         existing = library.track_ids_for_sources("youtube", [video_id]).get(video_id)
         if existing:
             job.status, job.progress, job.track_id = "done", 1.0, existing
@@ -307,9 +308,9 @@ class JobManager:
             self._executor.submit(self._run, job)
         return job
 
-    def submit_playlist(self, playlist_id: str, title: str | None = None) -> ImportJob:
+    def submit_playlist(self, playlist_id: str, title: str | None = None, profile_id: str = "admin") -> ImportJob:
         job_id = uuid.uuid4().hex
-        job = ImportJob(id=job_id, video_id=playlist_id, title=title or "Álbum / Playlist", status="queued")
+        job = ImportJob(id=job_id, video_id=playlist_id, title=title or "Álbum / Playlist", status="queued", profile_id=profile_id)
         with self._lock:
             self._jobs[job_id] = job
             self._prune()

@@ -423,7 +423,7 @@ def youtube_import(body: ImportRequest):
     if not ffmpeg_available():
         raise HTTPException(503, "ffmpeg no está instalado en el servidor")
     try:
-        job = youtube.jobs.submit(body.video_id, body.title)
+        job = youtube.jobs.submit(body.video_id, body.title, profile_id=body.profile_id or "admin")
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return JSONResponse(job.to_json(), status_code=200 if job.status == "done" else 202)
@@ -434,7 +434,7 @@ def youtube_import_playlist(body: PlaylistImportRequest):
     if not ffmpeg_available():
         raise HTTPException(503, "ffmpeg no está instalado en el servidor")
     try:
-        job = youtube.jobs.submit_playlist(body.playlist_id, body.title)
+        job = youtube.jobs.submit_playlist(body.playlist_id, body.title, profile_id=body.profile_id or "admin")
     except Exception as exc:
         raise HTTPException(422, str(exc)) from exc
     return JSONResponse(job.to_json(), status_code=200 if job.status == "done" else 202)
