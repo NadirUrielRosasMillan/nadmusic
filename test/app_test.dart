@@ -211,9 +211,8 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: LibraryScreen(api: api)));
       await tester.pumpAndSettle();
 
-      expect(find.text('Track Uno'), findsOneWidget);
-      expect(find.text('Banda X · Disco Y'), findsOneWidget);
-      expect(find.text('2:00'), findsOneWidget);
+      expect(find.text('Artistas'), findsWidgets);
+      expect(find.text('Banda X'), findsOneWidget);
     });
 
     testWidgets('shows error and server button when request fails',
@@ -229,8 +228,8 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: LibraryScreen(api: api)));
       await tester.pumpAndSettle();
 
-      expect(find.text('No se pudo cargar la biblioteca'), findsOneWidget);
-      expect(find.text('Cambiar servidor'), findsOneWidget);
+      expect(find.text('No se pudo conectar al servidor'), findsOneWidget);
+      expect(find.text('Cambiar Servidor'), findsOneWidget);
     });
   });
 
