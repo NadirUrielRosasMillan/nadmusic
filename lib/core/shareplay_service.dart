@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../features/player/player_controller.dart';
+import 'api.dart';
 import 'config.dart';
 import 'profile_service.dart';
 
@@ -119,8 +121,22 @@ class SharePlayService extends ChangeNotifier {
       final resp = await http.get(uri);
       if (resp.statusCode == 200) {
         final data = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
-        _activeSession = SharePlaySession.fromJson(data);
+        final newSession = SharePlaySession.fromJson(data);
+        _activeSession = newSession;
         notifyListeners();
+
+        if (_isJoined && newSession.trackId != null) {
+          final curId = playerController.currentTrack?.id;
+          if (curId != newSession.trackId) {
+            try {
+              final track = await defaultMusicApi.fetchTrack(newSession.trackId!);
+              await playerController.playTrack(track);
+              if (newSession.positionMs > 0) {
+                await playerController.seek(Duration(milliseconds: newSession.positionMs));
+              }
+            } catch (_) {}
+          }
+        }
       }
     } catch (_) {}
   }

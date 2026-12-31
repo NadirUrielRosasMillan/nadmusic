@@ -36,7 +36,9 @@ class ProfileViewSheet extends StatelessWidget {
                         radius: 54,
                         backgroundColor: current.isAdmin ? const Color(0xFFFA233B) : Colors.white24,
                         backgroundImage: (current.avatarBase64 != null && current.avatarBase64!.isNotEmpty)
-                            ? MemoryImage(base64Decode(current.avatarBase64!))
+                            ? (current.avatarBase64!.startsWith('http')
+                                ? NetworkImage(current.avatarBase64!) as ImageProvider
+                                : MemoryImage(base64Decode(current.avatarBase64!)))
                             : null,
                         child: (current.avatarBase64 == null || current.avatarBase64!.isEmpty)
                             ? Icon(
@@ -105,17 +107,6 @@ class ProfileViewSheet extends StatelessWidget {
                 const Divider(color: Colors.white12),
                 const SizedBox(height: 16),
 
-                // Options Row (Logout / Admin management)
-                if (current.isAdmin)
-                  ListTile(
-                    leading: const Icon(Icons.admin_panel_settings_outlined, color: Colors.greenAccent),
-                    title: const Text('Panel de Administración'),
-                    subtitle: const Text('Gestionar PINs y perfiles familiares'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () {
-                      // Handled in dialog
-                    },
-                  ),
                 ListTile(
                   leading: const Icon(Icons.logout_rounded, color: Color(0xFFFA233B)),
                   title: const Text('Cerrar Sesión', style: TextStyle(color: Color(0xFFFA233B))),
@@ -174,6 +165,73 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
     }
   }
 
+  void _showAvatarPickerModal() {
+    final urlController = TextEditingController();
+
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Seleccionar foto de perfil',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _buildAvatarChoice('person', Icons.person_rounded),
+                _buildAvatarChoice('headphones', Icons.headphones_rounded),
+                _buildAvatarChoice('music', Icons.music_note_rounded),
+                _buildAvatarChoice('star', Icons.star_rounded),
+                _buildAvatarChoice('admin', Icons.admin_panel_settings_rounded),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: urlController,
+              decoration: const InputDecoration(
+                labelText: 'O pega una URL de foto / Base64',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              onSubmitted: (val) {
+                if (val.trim().isNotEmpty) {
+                  setState(() => _avatarBase64 = val.trim());
+                  Navigator.of(context).pop();
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAvatarChoice(String iconName, IconData icon) {
+    return InkWell(
+      onTap: () {
+        setState(() {
+          _avatarBase64 = null;
+        });
+        Navigator.of(context).pop();
+      },
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: const BoxDecoration(
+          color: Colors.white10,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: 28, color: Colors.white),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -203,7 +261,9 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
                     radius: 50,
                     backgroundColor: profileService.isAdmin ? const Color(0xFFFA233B) : Colors.white24,
                     backgroundImage: (_avatarBase64 != null && _avatarBase64!.isNotEmpty)
-                        ? MemoryImage(base64Decode(_avatarBase64!))
+                        ? (_avatarBase64!.startsWith('http')
+                            ? NetworkImage(_avatarBase64!) as ImageProvider
+                            : MemoryImage(base64Decode(_avatarBase64!)))
                         : null,
                     child: (_avatarBase64 == null || _avatarBase64!.isEmpty)
                         ? Icon(
@@ -214,12 +274,7 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
                         : null,
                   ),
                   InkWell(
-                    onTap: () {
-                      // Avatar preset selection
-                      setState(() {
-                        // Toggle test avatar base64
-                      });
-                    },
+                    onTap: _showAvatarPickerModal,
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: const BoxDecoration(
